@@ -18,8 +18,7 @@ use crate::shared;
 mod report;
 mod suite;
 
-/// Grace period (seconds) `fabro eval` waits after cancelling a timed-out
-/// run for the run to reach a terminal status.
+/// How long `fabro eval` waits for a cancelled run to stop.
 const CANCEL_GRACE_PERIOD: Duration = Duration::from_secs(30);
 
 #[expect(
@@ -29,7 +28,7 @@ const CANCEL_GRACE_PERIOD: Duration = Duration::from_secs(30);
 )]
 pub(crate) async fn run(args: &EvalArgs, styles: &Styles, base_ctx: &CommandContext) -> Result<()> {
     let suite_path = args.suite.clone();
-    let suite = suite::load_suite(&suite_path).map_err(|e| anyhow::anyhow!(e))?;
+    let suite = suite::load_suite(&suite_path).map_err(anyhow::Error::new)?;
 
     if !args.only.is_empty() {
         for name in &args.only {
@@ -96,7 +95,7 @@ pub(crate) async fn run(args: &EvalArgs, styles: &Styles, base_ctx: &CommandCont
                         u64::try_from(case_start.elapsed().as_millis()).unwrap_or(u64::MAX),
                     ),
                     cost_usd_micros: None,
-                    error:           Some(err.to_string()),
+                    error:           Some(format!("{err:#}")),
                 };
                 if !args.json {
                     print_case_line(printer, &case.name, "error", &report_case);

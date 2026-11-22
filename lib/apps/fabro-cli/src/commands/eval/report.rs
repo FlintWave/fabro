@@ -62,7 +62,6 @@ impl Serialize for EvalReport {
     where
         S: Serializer,
     {
-        use SerializeStruct;
         let mut s = serializer.serialize_struct("EvalReport", 8)?;
         s.serialize_field("suite", &self.suite)?;
         s.serialize_field("started_at", &self.started_at)?;
