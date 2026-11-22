@@ -26,6 +26,9 @@ use crate::source::{RunSource, SourceRevision};
 pub const CHECKPOINT_FAILED_CLASS: &str = "checkpoint_failed";
 pub const PROTECTED_PATH_VIOLATION_CLASS: &str = "protected_path_violation";
 
+/// The failure class of a stage whose run budget was exhausted.
+pub const BUDGET_EXHAUSTED_CLASS: &str = "budget_exhausted";
+
 /// The effect kind of a checkpoint in its operation identity.
 pub const CHECKPOINT_EFFECT: &str = "checkpoint";
 
