@@ -39,7 +39,7 @@ pub const GITHUB_CREDENTIAL_HELPER: &str = r#"!f() { if [ "$1" = get ]; then ech
 
 /// Configure a `git` invocation to authenticate to github.com through
 /// [`GITHUB_CREDENTIAL_HELPER`] with `token`, isolated from user/system git
-/// configuration and terminal prompts and askpass programs. The token is passed
+/// configuration, terminal prompts and askpass programs. The token is passed
 /// only through the child process environment.
 pub fn apply_probe_git_env(command: &mut Command, token: &str) {
     command
@@ -2955,18 +2955,19 @@ mod tests {
     async fn probe_git_env_never_launches_an_askpass_program() {
         use std::os::unix::fs::PermissionsExt;
 
-        let dir = std::env::temp_dir().join(format!("fabro-askpass-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let script = dir.join("askpass.sh");
-        let marker = dir.join("marker");
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("askpass.sh");
+        let marker = dir.path().join("marker");
         std::fs::write(
             &script,
-            format!("#!/bin/sh\ntouch {}\nexit 1\n", marker.display()),
+            format!("#!/bin/sh\ntouch '{}'\nexit 1\n", marker.display()),
         )
         .unwrap();
         let mut perms = std::fs::metadata(&script).unwrap().permissions();
         perms.set_mode(0o755);
         std::fs::set_permissions(&script, perms).unwrap();
+
+        let _dir_guard = dir;
 
         let mut command = Command::new("git");
         command.args(["credential", "fill"]);
