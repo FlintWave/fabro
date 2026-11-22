@@ -1,7 +1,9 @@
-use serde::Serialize;
+use serde::ser::SerializeStruct;
+use serde::{Serialize, Serializer};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, strum::IntoStaticStr)]
 #[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
 pub(crate) enum CaseResult {
     Passed,
     Failed,
@@ -11,12 +13,7 @@ pub(crate) enum CaseResult {
 
 impl CaseResult {
     pub(crate) fn as_str(self) -> &'static str {
-        match self {
-            Self::Passed => "passed",
-            Self::Failed => "failed",
-            Self::Timeout => "timeout",
-            Self::Error => "error",
-        }
+        self.into()
     }
 }
 
@@ -59,12 +56,12 @@ impl EvalReport {
     }
 }
 
-impl serde::Serialize for EvalReport {
+impl Serialize for EvalReport {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
-        S: serde::Serializer,
+        S: Serializer,
     {
-        use serde::ser::SerializeStruct;
+        use SerializeStruct;
         let mut s = serializer.serialize_struct("EvalReport", 8)?;
         s.serialize_field("suite", &self.suite)?;
         s.serialize_field("started_at", &self.started_at)?;
