@@ -100,19 +100,29 @@ fn eval_invalid_suite_exits_nonzero() {
     exit_code: 1
     ----- stdout -----
     ----- stderr -----
-      × could not parse suite file [TEMP_DIR]: TOML parse error at line 1, column 7
-      │   |
-      │ 1 | not = valid = toml
-      │   |       ^
-      │ invalid string
-      │ expected `"`, `'`
-
+      × could not parse suite file [TEMP_DIR]/bad.toml
       ╰─▶ TOML parse error at line 1, column 7
             |
           1 | not = valid = toml
             |       ^
           invalid string
           expected `"`, `'`
+    "#);
+}
+
+#[test]
+fn eval_missing_suite_file_exits_nonzero() {
+    let context = test_context!();
+    let path = context.temp_dir.join("missing.toml");
+    let mut cmd = context.command();
+    cmd.args(["eval", path.to_str().unwrap()]);
+    fabro_snapshot!(context.filters(), cmd, @r#"
+    success: false
+    exit_code: 1
+    ----- stdout -----
+    ----- stderr -----
+      × could not read suite file [TEMP_DIR]/missing.toml
+      ╰─▶ No such file or directory (os error 2)
     "#);
 }
 

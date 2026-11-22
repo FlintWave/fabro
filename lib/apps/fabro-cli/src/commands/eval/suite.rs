@@ -8,13 +8,13 @@ use toml::{self, de};
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum SuiteError {
-    #[error("could not read suite file {path}: {source}")]
+    #[error("could not read suite file {path}")]
     Read {
         path:   PathBuf,
         #[source]
         source: io::Error,
     },
-    #[error("could not parse suite file {path}: {source}")]
+    #[error("could not parse suite file {path}")]
     Parse {
         path:   PathBuf,
         #[source]
@@ -92,7 +92,13 @@ pub(crate) fn load_suite(path: &Path) -> Result<Suite, SuiteError> {
         path: path.to_path_buf(),
         source,
     })?;
-    parse_suite_str(&content, &base_dir)
+    parse_suite_str(&content, &base_dir).map_err(|err| match err {
+        SuiteError::Parse { source, .. } => SuiteError::Parse {
+            path: path.to_path_buf(),
+            source,
+        },
+        other => other,
+    })
 }
 
 pub(crate) fn parse_suite_str(content: &str, base_dir: &Path) -> Result<Suite, SuiteError> {
@@ -220,6 +226,8 @@ mod tests {
 
     use tempfile::tempdir;
 
+    use fabro_util::error;
+
     use super::*;
 
     fn write(p: &Path, contents: &str) {
@@ -265,10 +273,10 @@ name = "c"
 workflow = "w.toml"
 "#;
         let err = parse_suite_str(content, dir.path()).unwrap_err();
-        let msg = err.to_string();
+        let chain = error::collect_chain(&err);
         assert!(
-            msg.contains("unknown field `foo`"),
-            "unexpected error: {msg}"
+            chain.iter().any(|s| s.contains("unknown field `foo`")),
+            "unexpected error: {chain:?}"
         );
     }
 
