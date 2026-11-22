@@ -7,6 +7,7 @@ use fabro_client::Client;
 use fabro_types::{RunId, RunStatus};
 use fabro_util::printer::Printer;
 use fabro_util::terminal::Styles;
+use tokio::time;
 
 use crate::args::{EvalArgs, InputOverrideArgs, RunArgs};
 use crate::command_context::CommandContext;
@@ -257,7 +258,7 @@ pub(crate) async fn run(args: &EvalArgs, styles: &Styles, base_ctx: &CommandCont
 }
 
 fn build_run_args(args: &EvalArgs) -> RunArgs {
-    crate::args::RunArgs {
+    RunArgs {
         target:               args.server.clone(),
         inputs:               InputOverrideArgs { values: Vec::new() },
         workflow:             None,
@@ -298,7 +299,7 @@ async fn poll_until_terminal_or_deadline(
             return Ok(None);
         }
         let remaining = deadline.saturating_duration_since(now);
-        tokio::time::sleep(interval.min(remaining)).await;
+        time::sleep(interval.min(remaining)).await;
     }
 }
 
