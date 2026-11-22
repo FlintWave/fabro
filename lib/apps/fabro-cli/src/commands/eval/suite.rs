@@ -224,9 +224,8 @@ pub(crate) fn parse_duration(s: &str) -> Result<Duration, String> {
 mod tests {
     use std::{env, fs};
 
-    use tempfile::tempdir;
-
     use fabro_util::error;
+    use tempfile::tempdir;
 
     use super::*;
 
