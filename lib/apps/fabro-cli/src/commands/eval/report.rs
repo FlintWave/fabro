@@ -1,7 +1,8 @@
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
+use strum::IntoStaticStr;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, strum::IntoStaticStr)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, IntoStaticStr)]
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 pub(crate) enum CaseResult {
@@ -76,6 +77,8 @@ impl Serialize for EvalReport {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{self, Value};
+
     use super::*;
 
     fn mk_report(passed: usize, total: usize, threshold: f64) -> EvalReport {
@@ -138,10 +141,10 @@ mod tests {
         assert!(v.get("pass_rate").is_some());
         assert!(v.get("passed").is_some());
         let case = &v["cases"][0];
-        assert_eq!(case["run_id"], serde_json::Value::Null);
-        assert_eq!(case["status"], serde_json::Value::Null);
-        assert_eq!(case["duration_ms"], serde_json::Value::Null);
-        assert_eq!(case["cost_usd_micros"], serde_json::Value::Null);
-        assert_eq!(case["error"], serde_json::Value::Null);
+        assert_eq!(case["run_id"], Value::Null);
+        assert_eq!(case["status"], Value::Null);
+        assert_eq!(case["duration_ms"], Value::Null);
+        assert_eq!(case["cost_usd_micros"], Value::Null);
+        assert_eq!(case["error"], Value::Null);
     }
 }

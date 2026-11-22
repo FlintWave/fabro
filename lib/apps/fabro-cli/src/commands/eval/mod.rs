@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
+use std::{fs, process};
 
 use anyhow::{Result, bail};
 use chrono::Utc;
@@ -125,8 +126,8 @@ pub(crate) async fn run(args: &EvalArgs, styles: &Styles, base_ctx: &CommandCont
             continue;
         }
 
-        let timeout_dur = suite::parse_duration(&case.timeout)
-            .unwrap_or_else(|_| std::time::Duration::from_hours(1));
+        let timeout_dur =
+            suite::parse_duration(&case.timeout).unwrap_or_else(|_| Duration::from_hours(1));
         let deadline = Instant::now() + timeout_dur;
         let mut final_status = None;
         let mut timed_out = false;
@@ -246,14 +247,14 @@ pub(crate) async fn run(args: &EvalArgs, styles: &Styles, base_ctx: &CommandCont
     if let Some(output_path) = &args.output {
         #[expect(clippy::disallowed_methods, reason = "sync output write")]
         {
-            std::fs::write(output_path, serde_json::to_string_pretty(&final_json)?)?;
+            fs::write(output_path, serde_json::to_string_pretty(&final_json)?)?;
         }
     }
 
     if eval_report.pass_rate() >= suite.pass_threshold {
         Ok(())
     } else {
-        std::process::exit(1);
+        process::exit(1);
     }
 }
 
@@ -288,7 +289,7 @@ async fn poll_until_terminal_or_deadline(
     run_id: &RunId,
     deadline: Instant,
 ) -> Result<Option<RunStatus>> {
-    let interval = std::time::Duration::from_secs(1);
+    let interval = Duration::from_secs(1);
     loop {
         let status = client.retrieve_run(run_id).await?.lifecycle.status;
         if status.is_terminal() {
