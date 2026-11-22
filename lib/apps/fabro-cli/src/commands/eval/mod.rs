@@ -116,7 +116,7 @@ pub(crate) async fn run(args: &EvalArgs, styles: &Styles, base_ctx: &CommandCont
                     u64::try_from(case_start.elapsed().as_millis()).unwrap_or(u64::MAX),
                 ),
                 cost_usd_micros: None,
-                error:           Some(err.to_string()),
+                error:           Some(format!("{err:#}")),
             };
             if !args.json {
                 print_case_line(printer, &case.name, "error", &report_case);
