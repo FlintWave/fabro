@@ -337,9 +337,6 @@ impl HooksSpec {
 pub fn budget_seed_from_projection(projection: &RunProjection) -> u64 {
     let mut total = 0u64;
     for (_stage_id, stage) in projection.iter_stages() {
-        if stage.completion.is_none() {
-            continue;
-        }
         total = total.saturating_add(stage.attempt_cost_usd_micros);
     }
     total
