@@ -98,6 +98,7 @@ fn usage_by_model_rows_match_openapi_json_shape() {
                 "cache_write": 0
             }
         },
+        "attempt_cost_usd_micros": 0,
         "state": "running"
     }))
     .unwrap();
@@ -222,6 +223,7 @@ fn stage_projection_without_inference_round_trips() {
                 "cache_write": 0
             }
         },
+        "attempt_cost_usd_micros": 0,
         "state": "running"
     });
 
@@ -293,6 +295,7 @@ fn stage_projection_round_trips_representative_json() {
                 "cache_write": 0
             }
         },
+        "attempt_cost_usd_micros": 0,
         "permission_level": "read-only",
         "agent_tools": [
             {
