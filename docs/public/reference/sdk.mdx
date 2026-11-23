@@ -5,8 +5,8 @@ description: "Using Fabro as a Rust library for AI agents and multi-provider LLM
 
 Fabro can be used as a Rust SDK with two primary entry points:
 
-- **`pebble-coding-agent`** — the coding agent Fabro runs its agent stages, Ask Fabro sessions, hook evaluators, and `fabro exec` on. Use it with `fabro-sandbox` when you want an agent that can read files, run commands, and interact with a codebase.
-- **`fabro-llm`** — a standalone LLM client for multi-provider completions, streaming, and tool execution loops. Use this when you want direct control over LLM calls without the agent layer.
+- **`pebble-coding-agent`**: the coding agent Fabro runs its agent stages, Ask Fabro sessions, hook evaluators, and `fabro exec` on. Use it with `fabro-sandbox` when you want an agent that can read files, run commands, and interact with a codebase.
+- **`fabro-llm`**: a standalone LLM client for multi-provider completions, streaming, and tool execution loops. Use this when you want direct control over LLM calls without the agent layer.
 
 Both can be used independently of Fabro's workflow engine.
 
@@ -168,8 +168,8 @@ types, re-exported from `fabro_sandbox`.
 | `provider_sandbox(kind, ...)` | Runs on any sandbox driver provider by kind: the bundled `docker` and `daytona` providers in process, or a configured plugin. |
 
 **Testing:** `fabro_sandbox::test_support::MockSandbox` (behind the
-`test-support` feature) describes a scripted sandbox by its fields — seeded
-files, the result every command returns, the platform — and hands out the
+`test-support` feature) describes a scripted sandbox by its fields (seeded
+files, the result every command returns, the platform) and hands out the
 `RunSandbox` with `.sandbox()`. Afterwards it reads back what the code did:
 `captured_commands()`, `written_files()`, `deleted_files()`, and so on.
 
