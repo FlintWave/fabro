@@ -251,7 +251,7 @@ pub struct HooksSpec {
     /// nothing.
     pub publisher:          Option<Arc<dyn RunPublisher>>,
     /// The run's spend cap in micro-dollars, when one is set.
-    pub budget:             Option<u64>,
+    pub budget_usd_micros:  Option<u64>,
     /// The cost already spent before this run began, in micro-dollars
     /// (resuming a run seeds the cap from its finished attempts).
     pub budget_seed_micros: u64,
@@ -298,7 +298,7 @@ impl HooksSpec {
             artifact_writer,
             source: None,
             publisher: None,
-            budget: settings.budget.max_usd_micros,
+            budget_usd_micros: settings.budget.max_usd_micros,
             budget_seed_micros: 0,
         }
     }
@@ -340,7 +340,11 @@ pub fn budget_seed_from_projection(projection: &RunProjection) -> u64 {
         if stage.completion.is_none() {
             continue;
         }
-        let micros = stage.usage.cost.as_ref().map_or(0, |cost| cost.usd_micros);
+        let micros = if stage.attempt_cost_usd_micros > 0 {
+            stage.attempt_cost_usd_micros
+        } else {
+            stage.usage.cost.as_ref().map_or(0, |cost| cost.usd_micros)
+        };
         total = total.saturating_add(micros);
     }
     total
@@ -398,6 +402,72 @@ impl CheckpointLedger {
         let mut current = sync::lock(&self.last);
         if current.is_none() {
             *current = last;
+        }
+    }
+}
+
+/// The run's spend cap and the attempts charged against it.
+struct RunBudget {
+    cap_usd_micros: Option<u64>,
+    inner:          Mutex<RunBudgetInner>,
+}
+
+struct RunBudgetInner {
+    total_usd_micros: u64,
+    counted:          HashSet<CheckpointKey>,
+    failure:          Option<String>,
+}
+
+impl RunBudget {
+    fn new(cap_usd_micros: Option<u64>, seed_usd_micros: u64) -> Self {
+        Self {
+            cap_usd_micros,
+            inner: Mutex::new(RunBudgetInner {
+                total_usd_micros: seed_usd_micros,
+                counted:          HashSet::new(),
+                failure:          None,
+            }),
+        }
+    }
+
+    fn cap_usd_micros(&self) -> Option<u64> {
+        self.cap_usd_micros
+    }
+
+    fn spent_usd_micros(&self) -> u64 {
+        sync::lock(&self.inner).total_usd_micros
+    }
+
+    fn failure(&self) -> Option<String> {
+        sync::lock(&self.inner).failure.clone()
+    }
+
+    /// Charge one attempt. Returns whether the budget is now exhausted.
+    fn charge(&self, key: CheckpointKey, cost: u64) -> bool {
+        let Some(cap) = self.cap_usd_micros else {
+            let mut inner = sync::lock(&self.inner);
+            if inner.counted.insert(key) {
+                inner.total_usd_micros = inner.total_usd_micros.saturating_add(cost);
+            }
+            return false;
+        };
+        let mut inner = sync::lock(&self.inner);
+        if !inner.counted.insert(key) {
+            // already counted: report exhaustion by current total
+            return inner.total_usd_micros >= cap || inner.failure.is_some();
+        }
+        inner.total_usd_micros = inner.total_usd_micros.saturating_add(cost);
+        let spent = inner.total_usd_micros;
+        if spent >= cap {
+            let message = format!(
+                "run budget exhausted: spent {} of {}",
+                format_budget_usd(spent),
+                format_budget_usd(cap)
+            );
+            inner.failure = Some(message);
+            true
+        } else {
+            false
         }
     }
 }
@@ -493,14 +563,8 @@ pub struct FabroHooks {
     scopes:             ScopeEnvs,
     /// The checkpoint failure that ended the run, when one did.
     failure:            Mutex<Option<String>>,
-    /// The run's spend cap, in micro-dollars, when one is set.
-    budget_cap:         Option<u64>,
-    /// The cost spent so far, in micro-dollars, saturating.
-    budget_total:       Mutex<u64>,
-    /// Attempts already counted toward the cap, keyed on their checkpoint key.
-    budget_counted:     Mutex<std::collections::HashSet<CheckpointKey>>,
-    /// The budget failure that ended the run, when one did.
-    budget_failure:     Mutex<Option<String>>,
+    /// The run's spend cap and the attempts that exhausted it.
+    budget:             RunBudget,
     publisher:          Option<Arc<dyn RunPublisher>>,
     /// Whether the run continues from its records: a sandbox workspace is
     /// then brought to its snapshot when its scope is first acquired.
@@ -569,10 +633,7 @@ impl FabroHooks {
             },
             scopes: ScopeEnvs::default(),
             failure: Mutex::default(),
-            budget_cap: spec.budget,
-            budget_total: Mutex::new(spec.budget_seed_micros),
-            budget_counted: Mutex::default(),
-            budget_failure: Mutex::default(),
+            budget: RunBudget::new(spec.budget_usd_micros, spec.budget_seed_micros),
             publisher: spec.publisher,
             resumed,
             restore: OnceCell::new(),
@@ -597,7 +658,7 @@ impl FabroHooks {
 
     #[must_use]
     pub fn budget_failure(&self) -> Option<String> {
-        sync::lock(&self.budget_failure).clone()
+        self.budget.failure()
     }
 
     /// The run's workspaces on this host, as the hooks reach them.
@@ -1635,7 +1696,7 @@ fn is_budget_exhausted(status: &Status) -> bool {
 
 /// Format a micro-dollar amount for the spend-cap message: sub-cent amounts
 /// keep six decimals so they stay non-zero, larger amounts keep two.
-pub fn format_budget_usd(usd_micros: u64) -> String {
+fn format_budget_usd(usd_micros: u64) -> String {
     if usd_micros < 10_000 {
         format!("${:.6}", usd_micros as f64 / 1_000_000.0)
     } else {
@@ -1665,6 +1726,52 @@ mod format_budget_usd_tests {
     #[test]
     fn five_million_micro_dollars() {
         assert_eq!(format_budget_usd(5_000_000), "$5.00");
+    }
+}
+
+#[cfg(test)]
+mod budget_type_tests {
+    use super::{CheckpointKey, RunBudget};
+
+    #[test]
+    fn charges_once_exhausts_at_cap_and_never_without_cap() {
+        let budget = RunBudget::new(Some(10), 0);
+        assert!(!budget.charge(
+            CheckpointKey {
+                execution: 1,
+                firing:    1,
+                attempt:   1,
+            },
+            6
+        ));
+        // same key again counts once, so still not exhausted
+        assert!(!budget.charge(
+            CheckpointKey {
+                execution: 1,
+                firing:    1,
+                attempt:   1,
+            },
+            6
+        ));
+        // new key brings total to exactly the cap
+        assert!(budget.charge(
+            CheckpointKey {
+                execution: 1,
+                firing:    2,
+                attempt:   1,
+            },
+            4
+        ));
+
+        let uncapped = RunBudget::new(None, 0);
+        assert!(!uncapped.charge(
+            CheckpointKey {
+                execution: 2,
+                firing:    1,
+                attempt:   1,
+            },
+            100
+        ));
     }
 }
 
@@ -1727,38 +1834,33 @@ impl ExecutionHooks for FabroHooks {
             }
         };
         if checkpoint_ok {
-            if let Some(cap) = self.budget_cap {
-                let newly_counted = sync::lock(&self.budget_counted).insert(key);
-                if newly_counted {
-                    let usage = projection::attempt_usage(&metrics);
-                    let cost = usage.cost.map_or(0, |cost| cost.usd_micros);
-                    let spent = {
-                        let mut total = sync::lock(&self.budget_total);
-                        *total = total.saturating_add(cost);
-                        *total
-                    };
-                    if spent >= cap {
-                        let message = format!(
-                            "run budget exhausted: spent {} of {}",
-                            format_budget_usd(spent),
-                            format_budget_usd(cap)
-                        );
-                        warn!(
-                            run_id = %self.run_id,
-                            node,
-                            execution = key.execution,
-                            firing = key.firing,
-                            attempt = key.attempt,
-                            "run budget exhausted; the run ends"
-                        );
-                        self.fail_run(&message);
-                        *sync::lock(&self.budget_failure) = Some(message.clone());
-                        prepared.adjustment.status = Some(Status::Failure(
-                            FailureInfo::new(message.clone()).with_class(BUDGET_EXHAUSTED_CLASS),
-                        ));
-                        prepared.adjustment.reason = Some(message);
-                    }
-                }
+            let usage = projection::attempt_usage(&metrics);
+            let cost = usage.cost.map_or(0, |cost| cost.usd_micros);
+            if self.budget.charge(key, cost) {
+                let spent = self.budget.spent_usd_micros();
+                let cap = self.budget.cap_usd_micros().unwrap_or(0);
+                let message = self.budget.failure().unwrap_or_else(|| {
+                    format!(
+                        "run budget exhausted: spent {} of {}",
+                        format_budget_usd(spent),
+                        format_budget_usd(cap)
+                    )
+                });
+                warn!(
+                    run_id = %self.run_id,
+                    node,
+                    execution = key.execution,
+                    firing = key.firing,
+                    attempt = key.attempt,
+                    spent_usd_micros = spent,
+                    cap_usd_micros = cap,
+                    "run budget exhausted; the run ends"
+                );
+                self.fail_run(&message);
+                prepared.adjustment.status = Some(Status::Failure(
+                    FailureInfo::new(message.clone()).with_class(BUDGET_EXHAUSTED_CLASS),
+                ));
+                prepared.adjustment.reason = Some(message);
             }
         }
         Ok(prepared)
@@ -2052,7 +2154,7 @@ mod tests {
                 artifact_writer,
                 source: None,
                 publisher: None,
-                budget: None,
+                budget_usd_micros: None,
                 budget_seed_micros: 0,
             },
             Arc::new(NoHooks),

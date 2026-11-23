@@ -357,7 +357,7 @@ fn uncapped_hooks(records: &Arc<MemoryPlatformRecords>) -> HooksSpec {
         ))),
         source:             None,
         publisher:          None,
-        budget:             None,
+        budget_usd_micros:  None,
         budget_seed_micros: 0,
     }
 }
@@ -453,7 +453,7 @@ async fn a_resumed_run_counts_the_cost_of_the_stages_that_finished_before_it() {
         ..RuntimeSpec::default()
     };
     let mut hooks = uncapped_hooks(&records);
-    hooks.budget = Some(1000);
+    hooks.budget_usd_micros = Some(1000);
     hooks.budget_seed_micros = seed;
     let mut resumed = resume_request(
         &run_id.to_string(),
