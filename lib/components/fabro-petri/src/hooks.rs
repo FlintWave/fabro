@@ -473,9 +473,9 @@ pub struct FabroHooks {
     /// Base commit per checkpoint key for protected-path comparison, or the
     /// error reading it, so a stage that commits a protected change is
     /// never let through on a failed lookup.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub protected_bases: Mutex<HashMap<CheckpointKey, Result<Option<String>, String>>>,
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "test-support")))]
     protected_bases:     Mutex<HashMap<CheckpointKey, Result<Option<String>, String>>>,
     /// Whether the run continues from its records: a sandbox workspace is
     /// then brought to its snapshot when its scope is first acquired.
@@ -1499,22 +1499,22 @@ impl FabroHooks {
         Ok(publication)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn protected_bases_len(&self) -> usize {
         sync::lock(&self.protected_bases).len()
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn protected_bases_is_empty(&self) -> bool {
         sync::lock(&self.protected_bases).is_empty()
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn clear_protected_base(&self, key: CheckpointKey) {
         sync::lock(&self.protected_bases).remove(&key);
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn clear_protected_bases(&self) {
         sync::lock(&self.protected_bases).clear();
     }
@@ -1545,7 +1545,7 @@ impl FabroHooks {
     fn apply_protected_path_violation(
         prepared: &mut Prepared,
         effective: &mut Status,
-        original_output: serde_json::Value,
+        original_output: Value,
         original_context_updates: BTreeMap<SmolStr, Value>,
         message: String,
     ) {
@@ -1555,7 +1555,7 @@ impl FabroHooks {
         prepared.adjustment.status = Some(new_status.clone());
         prepared.adjustment.reason = Some(message);
         let mut output = match original_output {
-            serde_json::Value::Object(map) => map,
+            Value::Object(map) => map,
             _ => serde_json::Map::new(),
         };
         output.insert("outcome".to_string(), json!("failed"));
@@ -1563,7 +1563,7 @@ impl FabroHooks {
             "failure_class".to_string(),
             json!(PROTECTED_PATH_VIOLATION_CLASS),
         );
-        prepared.adjustment.output = Some(serde_json::Value::Object(output));
+        prepared.adjustment.output = Some(Value::Object(output));
         let mut context_updates = original_context_updates;
         context_updates.insert(
             "failure_class".into(),
@@ -1990,6 +1990,33 @@ impl ExecutionHooks for FabroHooks {
         }
         self.check_out_source(&workspace, &site).await
     }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+static TEST_HOOKS: Mutex<Vec<(String, Arc<FabroHooks>)>> = Mutex::new(Vec::new());
+
+#[cfg(any(test, feature = "test-support"))]
+pub fn register_test_hook(run_id: &str, hooks: &Arc<FabroHooks>) {
+    let mut entries = sync::lock(&TEST_HOOKS);
+    entries.push((run_id.to_owned(), Arc::clone(hooks)));
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub fn test_hook(run_id: &str) -> Option<Arc<FabroHooks>> {
+    let entries = sync::lock(&TEST_HOOKS);
+    entries.iter().rev().find_map(|(id, hooks)| {
+        if id == run_id {
+            Some(Arc::clone(hooks))
+        } else {
+            None
+        }
+    })
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub fn test_hooks() -> Vec<Arc<FabroHooks>> {
+    let entries = sync::lock(&TEST_HOOKS);
+    entries.iter().map(|(_, hooks)| Arc::clone(hooks)).collect()
 }
 
 #[cfg(test)]
