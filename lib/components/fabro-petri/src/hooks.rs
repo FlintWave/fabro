@@ -469,6 +469,8 @@ pub struct FabroHooks {
     /// The checkpoint failure that ended the run, when one did.
     failure:            Mutex<Option<String>>,
     publisher:          Option<Arc<dyn RunPublisher>>,
+    /// Base commit per checkpoint key for protected-path comparison.
+    protected_bases:    Mutex<HashMap<CheckpointKey, Option<String>>>,
     /// Whether the run continues from its records: a sandbox workspace is
     /// then brought to its snapshot when its scope is first acquired.
     resumed:            bool,
@@ -538,6 +540,7 @@ impl FabroHooks {
             failure: Mutex::default(),
             publisher: spec.publisher,
             resumed,
+            protected_bases: Mutex::default(),
             restore: OnceCell::new(),
             store,
         }
@@ -1490,6 +1493,62 @@ impl FabroHooks {
         Ok(publication)
     }
 
+    fn fail_run_checkpoint(
+        &self,
+        node: &str,
+        key: CheckpointKey,
+        message: String,
+        prepared: &mut Prepared,
+    ) {
+        warn!(
+            run_id = %self.run_id,
+            node = node,
+            execution = key.execution,
+            firing = key.firing,
+            attempt = key.attempt,
+            error = %message,
+            "checkpoint failed; the run ends"
+        );
+        self.fail_run(&message);
+        prepared.adjustment.status = Some(Status::Failure(
+            FailureInfo::new(message.clone()).with_class(CHECKPOINT_FAILED_CLASS),
+        ));
+        prepared.adjustment.reason = Some(message);
+    }
+
+    fn apply_protected_path_violation(
+        prepared: &mut Prepared,
+        effective: &mut Status,
+        original_output: serde_json::Value,
+        original_context_updates: std::collections::BTreeMap<smol_str::SmolStr, serde_json::Value>,
+        message: String,
+        paths: &[String],
+    ) {
+        let new_status = Status::Failure(
+            FailureInfo::new(message.clone()).with_class(PROTECTED_PATH_VIOLATION_CLASS),
+        );
+        prepared.adjustment.status = Some(new_status.clone());
+        prepared.adjustment.reason = Some(message);
+        let mut output = match original_output {
+            serde_json::Value::Object(map) => map,
+            _ => serde_json::Map::new(),
+        };
+        output.insert("outcome".to_string(), json!("failed"));
+        output.insert(
+            "failure_class".to_string(),
+            json!(PROTECTED_PATH_VIOLATION_CLASS),
+        );
+        prepared.adjustment.output = Some(serde_json::Value::Object(output));
+        let mut context_updates = original_context_updates;
+        context_updates.insert(
+            "failure_class".into(),
+            json!(PROTECTED_PATH_VIOLATION_CLASS),
+        );
+        prepared.adjustment.context_updates = Some(context_updates);
+        *effective = new_status;
+        let _ = paths;
+    }
+
     /// Hold at a test gate when one is set for this point and node.
     async fn gate(&self, point: &str, node: &str) {
         let Some(dir) = &self.test_gates else {
@@ -1587,19 +1646,21 @@ fn is_checkpoint_failure(status: &Status) -> bool {
     matches!(status, Status::Failure(info) if info.class.as_str() == CHECKPOINT_FAILED_CLASS)
 }
 
+const PROTECTED_PATHS_MESSAGE_LIMIT: usize = 20;
+
 fn protected_paths_message(paths: &[String]) -> String {
     let total = paths.len();
-    let shown: Vec<&String> = paths.iter().take(20).collect();
-    let shown = shown
+    let shown = paths
         .iter()
-        .map(|p| p.as_str())
+        .take(PROTECTED_PATHS_MESSAGE_LIMIT)
+        .map(String::as_str)
         .collect::<Vec<_>>()
         .join(", ");
-    if total > 20 {
+    if total > PROTECTED_PATHS_MESSAGE_LIMIT {
         format!(
             "protected paths restored: {}; and {} more",
             shown,
-            total - 20
+            total - PROTECTED_PATHS_MESSAGE_LIMIT
         )
     } else {
         format!("protected paths restored: {shown}")
@@ -1613,6 +1674,17 @@ impl ExecutionHooks for FabroHooks {
         context: &HookContext,
         request: AdmitAttempt,
     ) -> AttemptDecision {
+        let key = CheckpointKey {
+            execution: context.execution.raw(),
+            firing:    request.view.firing.raw(),
+            attempt:   request.view.attempt.raw(),
+        };
+        let scope = request.view.scope;
+        let base = match self.site_of(context, scope).await {
+            Ok(Some((_, site))) => self.workspaces.head(&site).await.ok().flatten(),
+            _ => None,
+        };
+        sync::lock(&self.protected_bases).insert(key, base);
         self.inner.before_attempt(context, request).await
     }
 
@@ -1644,57 +1716,30 @@ impl ExecutionHooks for FabroHooks {
                 Ok(Some((_, site))) => Some(site),
                 Ok(None) => None,
                 Err(error) => {
-                    let message = error.to_string();
-                    warn!(
-                        run_id = %self.run_id,
-                        node,
-                        execution = key.execution,
-                        firing = key.firing,
-                        attempt = key.attempt,
-                        error = %message,
-                        "checkpoint failed; the run ends"
-                    );
-                    self.fail_run(&message);
-                    prepared.adjustment.status = Some(Status::Failure(
-                        FailureInfo::new(message.clone()).with_class(CHECKPOINT_FAILED_CLASS),
-                    ));
-                    prepared.adjustment.reason = Some(message);
+                    let message = error.render();
+                    self.fail_run_checkpoint(&node, key, message, &mut prepared);
                     return Ok(prepared);
                 }
             };
             if let Some(site) = site {
-                match self.workspaces.restore_protected(&site).await {
+                let base = sync::lock(&self.protected_bases).remove(&key).flatten();
+                match self
+                    .workspaces
+                    .restore_protected(&site, base.as_deref())
+                    .await
+                {
                     Ok(paths) if !paths.is_empty() => {
                         let message = protected_paths_message(&paths);
                         match effective {
                             Status::Success | Status::PartialSuccess { .. } => {
-                                let new_status = Status::Failure(
-                                    FailureInfo::new(message.clone())
-                                        .with_class(PROTECTED_PATH_VIOLATION_CLASS),
+                                Self::apply_protected_path_violation(
+                                    &mut prepared,
+                                    &mut effective,
+                                    original_outcome.output.clone(),
+                                    original_outcome.context_updates.clone(),
+                                    message,
+                                    &paths,
                                 );
-                                prepared.adjustment.status = Some(new_status.clone());
-                                prepared.adjustment.reason = Some(message);
-                                // Route the adjusted failure like any other failed
-                                // stage: overwrite only the routing keys, keeping
-                                // the stage's other output and context keys.
-                                let mut output = match original_outcome.output {
-                                    serde_json::Value::Object(map) => map,
-                                    _ => serde_json::Map::new(),
-                                };
-                                output.insert("outcome".to_string(), json!("failed"));
-                                output.insert(
-                                    "failure_class".to_string(),
-                                    json!(PROTECTED_PATH_VIOLATION_CLASS),
-                                );
-                                prepared.adjustment.output =
-                                    Some(serde_json::Value::Object(output));
-                                let mut context_updates = original_outcome.context_updates.clone();
-                                context_updates.insert(
-                                    "failure_class".into(),
-                                    json!(PROTECTED_PATH_VIOLATION_CLASS),
-                                );
-                                prepared.adjustment.context_updates = Some(context_updates);
-                                effective = new_status;
                             }
                             Status::Failure(_) => {
                                 prepared.notes.push(Note::new(
@@ -1702,31 +1747,19 @@ impl ExecutionHooks for FabroHooks {
                                     serde_json::json!({ "paths": paths }),
                                 ));
                             }
-                            _ => {}
+                            Status::Skipped | Status::Cancelled | Status::TimedOut => {}
                         }
                     }
                     Ok(_) => {}
                     Err(error) => {
-                        let message = error.to_string();
-                        warn!(
-                            run_id = %self.run_id,
-                            node,
-                            execution = key.execution,
-                            firing = key.firing,
-                            attempt = key.attempt,
-                            error = %message,
-                            "checkpoint failed; the run ends"
-                        );
-                        self.fail_run(&message);
-                        prepared.adjustment.status = Some(Status::Failure(
-                            FailureInfo::new(message.clone()).with_class(CHECKPOINT_FAILED_CLASS),
-                        ));
-                        prepared.adjustment.reason = Some(message);
+                        let message = collect_chain(&error).join(": ");
+                        self.fail_run_checkpoint(&node, key, message, &mut prepared);
                         return Ok(prepared);
                     }
                 }
             }
         }
+
         match self
             .snapshot(context, scope, key, &node, &effective, origin)
             .await

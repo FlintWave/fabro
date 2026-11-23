@@ -24,6 +24,7 @@ use crate::source::{RunSource, SourceRevision};
 /// The failure class of a stage whose checkpoint commit failed: fatal to
 /// the run, and terminal for a restart.
 pub const CHECKPOINT_FAILED_CLASS: &str = "checkpoint_failed";
+/// Failure class for a stage that changed protected paths.
 pub const PROTECTED_PATH_VIOLATION_CLASS: &str = "protected_path_violation";
 
 /// The effect kind of a checkpoint in its operation identity.
@@ -658,10 +659,19 @@ impl RunWorkspaces {
         self.has_object(site, sha).await
     }
 
-    /// Restore any workspace path that differs from `HEAD` and matches a
-    /// protected glob, returning the sorted, de-duplicated list of
-    /// affected paths.
-    pub async fn restore_protected(&self, site: &Site) -> Result<Vec<String>, CheckpointError> {
+    /// Restore any workspace path that matches a protected glob and differs
+    /// between `base` (the commit the stage started from) and the workspace as
+    /// it is now, returning the sorted, de-duplicated list of affected paths.
+    /// When `base` is `None` (the workspace had no commit yet) there is
+    /// nothing to compare against, so nothing is restored.
+    pub async fn restore_protected(
+        &self,
+        site: &Site,
+        base: Option<&str>,
+    ) -> Result<Vec<String>, CheckpointError> {
+        let Some(base) = base else {
+            return Ok(Vec::new());
+        };
         if self.protected_globs.is_empty() {
             return Ok(Vec::new());
         }
@@ -675,18 +685,45 @@ impl RunWorkspaces {
             .map(|glob| format!(":(glob){glob}"))
             .collect();
 
-        // List changed/untracked paths restricted to the protected
+        let mut paths: Vec<String> = Vec::new();
+
+        // Tracked differences between the base commit and the working tree
+        // cover committed, staged and unstaged changes.
+        let mut diff_args: Vec<String> = vec![
+            "diff".to_string(),
+            "--name-only".to_string(),
+            "-z".to_string(),
+            base.to_string(),
+            "--".to_string(),
+        ];
+        diff_args.extend(pathspecs.clone());
+        let diff_output = self.run(site, "diff", &diff_args).await?;
+        if !diff_output.success {
+            return Err(CheckpointError::Command {
+                action: "diff".to_string(),
+                status: "non-zero exit".to_string(),
+                detail: detail(&diff_output.stderr),
+            });
+        }
+        let diff_text = String::from_utf8_lossy(&diff_output.stdout);
+        for token in diff_text.split('\x00') {
+            if !token.is_empty() {
+                paths.push(token.to_string());
+            }
+        }
+
+        // Untracked (and other status) paths restricted to the protected
         // pathspecs.
-        let mut args: Vec<String> = vec![
+        let mut status_args: Vec<String> = vec![
             "status".to_string(),
             "--porcelain=v1".to_string(),
             "-z".to_string(),
             "--untracked-files=all".to_string(),
             "--".to_string(),
         ];
-        args.extend(pathspecs.clone());
+        status_args.extend(pathspecs.clone());
 
-        let status_output = self.run(site, "status", &args).await?;
+        let status_output = self.run(site, "status", &status_args).await?;
         if !status_output.success {
             return Err(CheckpointError::Command {
                 action: "status".to_string(),
@@ -695,32 +732,31 @@ impl RunWorkspaces {
             });
         }
         let output = String::from_utf8_lossy(&status_output.stdout);
-        let mut paths: Vec<String> = Vec::new();
-        let tokens: Vec<&str> = output.split('\0').collect();
-        let mut i = 0;
-        while i < tokens.len() {
-            if tokens[i].is_empty() {
-                i += 1;
+        let mut tokens = output.split('\x00');
+        while let Some(entry) = tokens.next() {
+            if entry.is_empty() {
                 continue;
             }
-            let entry = tokens[i];
-            if entry.len() < 4 {
-                i += 1;
+            let mut chars = entry.chars();
+            let first = chars.next();
+            let _second = chars.next();
+            if chars.next() != Some(' ') {
                 continue;
             }
-            let status = &entry[..2];
-            let path = &entry[3..];
-            if status.starts_with('R') || status.starts_with('C') {
+            let path = chars.as_str();
+            if path.is_empty() {
+                continue;
+            }
+            if first == Some('R') || first == Some('C') {
                 paths.push(path.to_string());
-                if i + 1 < tokens.len() && !tokens[i + 1].is_empty() {
-                    paths.push(tokens[i + 1].to_string());
-                    i += 2;
-                    continue;
+                if let Some(next) = tokens.next() {
+                    if !next.is_empty() {
+                        paths.push(next.to_string());
+                    }
                 }
             } else {
                 paths.push(path.to_string());
             }
-            i += 1;
         }
 
         // De-dupe and sort.
@@ -731,11 +767,11 @@ impl RunWorkspaces {
             return Ok(paths);
         }
 
-        // Restore tracked files to HEAD.
+        // Restore tracked files to the base commit.
         let mut reset_args: Vec<String> = vec![
             "reset".to_string(),
             "-q".to_string(),
-            "HEAD".to_string(),
+            base.to_string(),
             "--".to_string(),
         ];
         reset_args.extend(pathspecs.clone());
@@ -746,14 +782,14 @@ impl RunWorkspaces {
                 .git_status(site, "cat-file", &[
                     "cat-file".to_string(),
                     "-e".to_string(),
-                    format!("HEAD:{path}"),
+                    format!("{base}:{path}"),
                 ])
                 .await?;
             if exists.is_some() {
                 self.git(site, "checkout", &[
                     "checkout".to_string(),
                     "-q".to_string(),
-                    "HEAD".to_string(),
+                    base.to_string(),
                     "--".to_string(),
                     path.clone(),
                 ])
@@ -1506,7 +1542,14 @@ mod tests {
             .unwrap();
 
         let restored = workspaces
-            .restore_protected(&workspaces.host(workspace))
+            .restore_protected(
+                &workspaces.host(workspace),
+                workspaces
+                    .head(&workspaces.host(workspace))
+                    .await
+                    .unwrap()
+                    .as_deref(),
+            )
             .await
             .expect("restore");
         assert!(restored.contains(&"prot/a.txt".to_string()));
@@ -1551,7 +1594,14 @@ mod tests {
         fs::write(path.join("a.txt"), "changed\n").await.unwrap();
 
         let restored = workspaces
-            .restore_protected(&workspaces.host(workspace))
+            .restore_protected(
+                &workspaces.host(workspace),
+                workspaces
+                    .head(&workspaces.host(workspace))
+                    .await
+                    .unwrap()
+                    .as_deref(),
+            )
             .await
             .unwrap();
         assert!(restored.is_empty());
@@ -1596,7 +1646,14 @@ mod tests {
         fs::remove_file(path.join("prot/a.txt")).await.unwrap();
 
         let restored = workspaces
-            .restore_protected(&workspaces.host(workspace))
+            .restore_protected(
+                &workspaces.host(workspace),
+                workspaces
+                    .head(&workspaces.host(workspace))
+                    .await
+                    .unwrap()
+                    .as_deref(),
+            )
             .await
             .unwrap();
         assert!(restored.contains(&"prot/a.txt".to_string()));
@@ -1644,7 +1701,14 @@ mod tests {
             .unwrap();
 
         let restored = workspaces
-            .restore_protected(&workspaces.host(workspace))
+            .restore_protected(
+                &workspaces.host(workspace),
+                workspaces
+                    .head(&workspaces.host(workspace))
+                    .await
+                    .unwrap()
+                    .as_deref(),
+            )
             .await
             .unwrap();
         assert!(!restored.contains(&"unprot.txt".to_string()));
