@@ -56,7 +56,7 @@ For freeform questions, Fabro posts a message asking the user to reply in the th
 1. In the app settings sidebar, go to **Socket Mode**
 2. Toggle **Enable Socket Mode** on
 3. Create an **App-Level Token** with the `connections:write` scope
-4. Copy the token (starts with `xapp-`). this is your `FABRO_SLACK_APP_TOKEN`
+4. Copy the token (starts with `xapp-`). This is your `FABRO_SLACK_APP_TOKEN`
 
 ### 3. Add bot token scopes
 
@@ -94,7 +94,7 @@ If you add scopes or event subscriptions after installing the app, reinstall it 
 
 1. Go to **Install App** in the sidebar
 2. Click **Install to Workspace** and authorize
-3. Copy the **Bot User OAuth Token** (starts with `xoxb-`). this is your `FABRO_SLACK_BOT_TOKEN`
+3. Copy the **Bot User OAuth Token** (starts with `xoxb-`). This is your `FABRO_SLACK_BOT_TOKEN`
 
 ### 7. Configure Fabro
 
@@ -162,7 +162,7 @@ When a user interacts:
 - **Button click**. Slack delivers the interaction over the Socket Mode WebSocket. Fabro maps the button's action ID back to the question and submits the answer. The original message is updated to show the selection.
 - **Thread reply** (freeform). The user replies in the message thread. Fabro receives the reply as a message event, matches it to the pending question via the thread timestamp, and submits the text as the answer.
 
-The connection is maintained with automatic reconnection and exponential backoff (1s initial, 30s max). If the WebSocket disconnects, Fabro reconnects transparently. no manual intervention needed.
+The connection is maintained with automatic reconnection and exponential backoff (1s initial, 30s max). If the WebSocket disconnects, Fabro reconnects transparently. No manual intervention needed.
 
 ## Run lifecycle notifications
 
