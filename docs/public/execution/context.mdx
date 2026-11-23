@@ -281,7 +281,7 @@ After every assistant turn, Fabro estimates the total token usage of the system 
 ### How it works
 
 1. Split history: the conversation is divided into older turns (to be summarized) and the most recent **6 turns** (preserved verbatim).
-2. Render old turns: older turns are serialized to a human-readable text format. Tool call arguments and tool results are truncated to 500 characters each.
+2. Render old turns: older turns are serialized to a human-readable text format. Tool call arguments and tool results are truncated to 500 bytes each.
 3. Summarize via LLM: Fabro makes a non-streaming LLM call (using the same model and provider as the agent session) with a structured summarization prompt. The summary uses these sections:
    - Goal: what the user asked for
    - Progress: what was accomplished, with file paths and key decisions
@@ -294,14 +294,16 @@ After every assistant turn, Fabro estimates the total token usage of the system 
 
 ### Failure behavior
 
-Compaction failures are **non-fatal**. If the summarization LLM call fails, Fabro emits an `Agent.Error` event and the session continues with the original uncompacted history. The next assistant turn will trigger another compaction attempt.
+Compaction failures are **non-fatal**. If the summarization LLM call fails, Fabro emits an `agent.compaction.failed` event and the session continues with the original uncompacted history. The next assistant turn will trigger another compaction attempt.
 
 ### Events
 
-Compaction emits three events to the [event stream](/execution/observability#event-stream):
+Compaction emits events to the [event stream](/execution/observability#event-stream):
 
 | Event | When | Key fields |
 |---|---|---|
-| `Agent.Warning` (kind: `context_window`) | Token estimate exceeds 80% of context window | `kind`, `message`, `details` (contains `estimated_tokens`, `context_window_size`, `usage_percent`) |
-| `Agent.CompactionStarted` | Compaction begins | `estimated_tokens`, `context_window_size` |
-| `Agent.CompactionCompleted` | Summary generated and history replaced | `original_turn_count`, `preserved_turn_count`, `summary_token_estimate`, `tracked_file_count` |
+| `agent.warning` (kind: `context_window`) | Token estimate exceeds 80% of context window | `kind`, `message`, `details` (contains `estimated_tokens`, `context_window_size`, `usage_percent`) |
+| `agent.compaction.started` | Compaction begins | `estimated_tokens`, `context_window_size` |
+| `agent.compaction.completed` | Summary generated and history replaced | `original_turn_count`, `preserved_turn_count`, `summary_token_estimate`, `tracked_file_count` |
+| `agent.compaction.failed` | Summary LLM call fails; history unchanged | `reason`, `error` |
+| `agent.compaction.cancelled` | Compaction cancelled before history changes | `reason` |
