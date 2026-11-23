@@ -951,8 +951,8 @@ impl RunWorkspaces {
     /// protected-path handling must take no effect, including a failed
     /// lookup of the recorded base commit.
     #[must_use]
-    pub fn protected_globs_is_empty(&self) -> bool {
-        self.protected_globs.is_empty()
+    pub fn has_protected_globs(&self) -> bool {
+        !self.protected_globs.is_empty()
     }
 
     async fn is_clean(&self, site: &Site) -> Result<bool, CheckpointError> {

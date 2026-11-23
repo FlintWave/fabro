@@ -109,7 +109,8 @@ use petri_runtime::executor::{EnvError, ExecEnv};
 use petri_runtime::ir::{
     ExecutionId, FailureInfo, FinalizationFailure, RunStatus, ScopeId, Status,
 };
-use serde_json::json;
+use serde_json::{Value, json};
+use smol_str::SmolStr;
 use tokio::sync::{Mutex as AsyncMutex, OnceCell};
 use tokio::{fs, time};
 use tracing::{debug, info, warn};
@@ -449,38 +450,41 @@ impl ScopeEnvs {
 
 /// Fabro's `ExecutionHooks`, around the hooks the runtime installed.
 pub struct FabroHooks {
-    inner:              Arc<dyn ExecutionHooks>,
-    run_id:             RunId,
-    records:            Arc<dyn PlatformRecords>,
+    inner:               Arc<dyn ExecutionHooks>,
+    run_id:              RunId,
+    records:             Arc<dyn PlatformRecords>,
     /// Where diff patches go; `None` records summaries alone.
-    blobs:              Option<Arc<dyn Blobs>>,
-    artifact_writer:    Arc<dyn ArtifactWriter>,
-    workspaces:         RunWorkspaces,
-    checkpoint_enabled: bool,
-    sites:              Mutex<HashMap<String, Site>>,
-    lookup:             WorkspaceLookup,
-    identity:           GitIdentity,
-    host_workspaces:    bool,
-    test_gates:         Option<PathBuf>,
-    handle:             OnceLock<CoordinatorHandle>,
-    checkpoints:        CheckpointLedger,
-    artifacts:          ArtifactLedger,
-    scopes:             ScopeEnvs,
+    blobs:               Option<Arc<dyn Blobs>>,
+    artifact_writer:     Arc<dyn ArtifactWriter>,
+    workspaces:          RunWorkspaces,
+    checkpoint_enabled:  bool,
+    sites:               Mutex<HashMap<String, Site>>,
+    lookup:              WorkspaceLookup,
+    identity:            GitIdentity,
+    host_workspaces:     bool,
+    test_gates:          Option<PathBuf>,
+    handle:              OnceLock<CoordinatorHandle>,
+    checkpoints:         CheckpointLedger,
+    artifacts:           ArtifactLedger,
+    scopes:              ScopeEnvs,
     /// The checkpoint failure that ended the run, when one did.
-    failure:            Mutex<Option<String>>,
-    publisher:          Option<Arc<dyn RunPublisher>>,
+    failure:             Mutex<Option<String>>,
+    publisher:           Option<Arc<dyn RunPublisher>>,
     /// Base commit per checkpoint key for protected-path comparison, or the
     /// error reading it, so a stage that commits a protected change is
     /// never let through on a failed lookup.
-    protected_bases:    Mutex<HashMap<CheckpointKey, Result<Option<String>, String>>>,
+    #[cfg(test)]
+    pub protected_bases: Mutex<HashMap<CheckpointKey, Result<Option<String>, String>>>,
+    #[cfg(not(test))]
+    protected_bases:     Mutex<HashMap<CheckpointKey, Result<Option<String>, String>>>,
     /// Whether the run continues from its records: a sandbox workspace is
     /// then brought to its snapshot when its scope is first acquired.
-    resumed:            bool,
+    resumed:             bool,
     /// The snapshot every live sandbox workspace must sit on before work
     /// resumes in it, read once from the records; an entry leaves when it
     /// is applied.
-    restore:            OnceCell<Mutex<BTreeMap<String, Vec<RestoreTarget>>>>,
-    store:              Arc<dyn RunStore>,
+    restore:             OnceCell<Mutex<BTreeMap<String, Vec<RestoreTarget>>>>,
+    store:               Arc<dyn RunStore>,
 }
 
 impl FabroHooks {
@@ -1495,6 +1499,26 @@ impl FabroHooks {
         Ok(publication)
     }
 
+    #[cfg(test)]
+    pub fn protected_bases_len(&self) -> usize {
+        sync::lock(&self.protected_bases).len()
+    }
+
+    #[cfg(test)]
+    pub fn protected_bases_is_empty(&self) -> bool {
+        sync::lock(&self.protected_bases).is_empty()
+    }
+
+    #[cfg(test)]
+    pub fn clear_protected_base(&self, key: CheckpointKey) {
+        sync::lock(&self.protected_bases).remove(&key);
+    }
+
+    #[cfg(test)]
+    pub fn clear_protected_bases(&self) {
+        sync::lock(&self.protected_bases).clear();
+    }
+
     fn fail_run_checkpoint(
         &self,
         node: &str,
@@ -1504,7 +1528,7 @@ impl FabroHooks {
     ) {
         warn!(
             run_id = %self.run_id,
-            node = node,
+            node,
             execution = key.execution,
             firing = key.firing,
             attempt = key.attempt,
@@ -1522,7 +1546,7 @@ impl FabroHooks {
         prepared: &mut Prepared,
         effective: &mut Status,
         original_output: serde_json::Value,
-        original_context_updates: std::collections::BTreeMap<smol_str::SmolStr, serde_json::Value>,
+        original_context_updates: BTreeMap<SmolStr, Value>,
         message: String,
     ) {
         let new_status = Status::Failure(
@@ -1679,6 +1703,10 @@ impl ExecutionHooks for FabroHooks {
             firing:    request.view.firing.raw(),
             attempt:   request.view.attempt.raw(),
         };
+        // No work when the feature is off or there are no protected globs.
+        if !self.checkpoint_enabled || !self.workspaces.has_protected_globs() {
+            return self.inner.before_attempt(context, request).await;
+        }
         let scope = request.view.scope;
         let base = match self.site_of(context, scope).await {
             Ok(Some((_, site))) => self
@@ -1708,6 +1736,9 @@ impl ExecutionHooks for FabroHooks {
         let original_outcome = request.outcome.clone();
         let original = original_outcome.status.clone();
         let origin = request.origin;
+        // Remove this attempt's recorded base up front, so no entry is left
+        // behind on any path through this method.
+        let recorded_base = sync::lock(&self.protected_bases).remove(&key);
         let mut prepared = self.inner.prepare_result(context, request).await?;
         let mut effective = prepared.adjustment.status.clone().unwrap_or(original);
         if matches!(effective, Status::Cancelled) {
@@ -1716,7 +1747,7 @@ impl ExecutionHooks for FabroHooks {
         // Restore any protected paths the stage touched before committing.
         // Only relevant when checkpointing is enabled, since there is no
         // checkpoint commit otherwise.
-        if self.checkpoint_enabled && !self.workspaces.protected_globs_is_empty() {
+        if self.checkpoint_enabled && self.workspaces.has_protected_globs() {
             let site = match self.site_of(context, scope).await {
                 Ok(Some((_, site))) => Some(site),
                 Ok(None) => None,
@@ -1727,12 +1758,21 @@ impl ExecutionHooks for FabroHooks {
                 }
             };
             if let Some(site) = site {
-                let base = sync::lock(&self.protected_bases).remove(&key);
-                if let Some(Err(message)) = &base {
-                    self.fail_run_checkpoint(&node, key, message.clone(), &mut prepared);
-                    return Ok(prepared);
-                }
-                let base = base.unwrap_or(Ok(None)).unwrap_or(None);
+                let base = match recorded_base {
+                    Some(Ok(base)) => base,
+                    Some(Err(message)) => {
+                        self.fail_run_checkpoint(&node, key, message.clone(), &mut prepared);
+                        return Ok(prepared);
+                    }
+                    None => match self.workspaces.head(&site).await {
+                        Ok(head) => head,
+                        Err(error) => {
+                            let message = collect_chain(&error).join(": ");
+                            self.fail_run_checkpoint(&node, key, message, &mut prepared);
+                            return Ok(prepared);
+                        }
+                    },
+                };
                 match self
                     .workspaces
                     .restore_protected(&site, base.as_deref())
