@@ -303,7 +303,7 @@ pub async fn run(mut request: RunRequest) -> Result<RunOutcome, RunError> {
             .installed_hooks()
             .unwrap_or_else(|| Arc::new(NoHooks));
         let run_id = spec_run_id(&request.run_id);
-        let hooks = Arc::new(FabroHooks::new(
+        Arc::new(FabroHooks::new(
             spec,
             inner,
             run_id,
@@ -312,13 +312,7 @@ pub async fn run(mut request: RunRequest) -> Result<RunOutcome, RunError> {
             Arc::clone(&request.store),
             resumed,
             request.blobs.clone(),
-        ));
-        #[cfg(any(test, feature = "test-support"))]
-        {
-            use crate::hooks;
-            hooks::register_test_hook(&request.run_id, &hooks);
-        }
-        hooks
+        ))
     });
     if let Some(hooks) = &fabro_hooks {
         runtime = runtime.hooks(Arc::clone(hooks) as Arc<dyn ExecutionHooks>);

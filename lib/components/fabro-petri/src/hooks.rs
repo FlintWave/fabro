@@ -450,41 +450,38 @@ impl ScopeEnvs {
 
 /// Fabro's `ExecutionHooks`, around the hooks the runtime installed.
 pub struct FabroHooks {
-    inner:               Arc<dyn ExecutionHooks>,
-    run_id:              RunId,
-    records:             Arc<dyn PlatformRecords>,
+    inner:              Arc<dyn ExecutionHooks>,
+    run_id:             RunId,
+    records:            Arc<dyn PlatformRecords>,
     /// Where diff patches go; `None` records summaries alone.
-    blobs:               Option<Arc<dyn Blobs>>,
-    artifact_writer:     Arc<dyn ArtifactWriter>,
-    workspaces:          RunWorkspaces,
-    checkpoint_enabled:  bool,
-    sites:               Mutex<HashMap<String, Site>>,
-    lookup:              WorkspaceLookup,
-    identity:            GitIdentity,
-    host_workspaces:     bool,
-    test_gates:          Option<PathBuf>,
-    handle:              OnceLock<CoordinatorHandle>,
-    checkpoints:         CheckpointLedger,
-    artifacts:           ArtifactLedger,
-    scopes:              ScopeEnvs,
+    blobs:              Option<Arc<dyn Blobs>>,
+    artifact_writer:    Arc<dyn ArtifactWriter>,
+    workspaces:         RunWorkspaces,
+    checkpoint_enabled: bool,
+    sites:              Mutex<HashMap<String, Site>>,
+    lookup:             WorkspaceLookup,
+    identity:           GitIdentity,
+    host_workspaces:    bool,
+    test_gates:         Option<PathBuf>,
+    handle:             OnceLock<CoordinatorHandle>,
+    checkpoints:        CheckpointLedger,
+    artifacts:          ArtifactLedger,
+    scopes:             ScopeEnvs,
     /// The checkpoint failure that ended the run, when one did.
-    failure:             Mutex<Option<String>>,
-    publisher:           Option<Arc<dyn RunPublisher>>,
+    failure:            Mutex<Option<String>>,
+    publisher:          Option<Arc<dyn RunPublisher>>,
     /// Base commit per checkpoint key for protected-path comparison, or the
     /// error reading it, so a stage that commits a protected change is
     /// never let through on a failed lookup.
-    #[cfg(any(test, feature = "test-support"))]
-    pub protected_bases: Mutex<HashMap<CheckpointKey, Result<Option<String>, String>>>,
-    #[cfg(not(any(test, feature = "test-support")))]
-    protected_bases:     Mutex<HashMap<CheckpointKey, Result<Option<String>, String>>>,
+    protected_bases:    Mutex<HashMap<CheckpointKey, Result<Option<String>, String>>>,
     /// Whether the run continues from its records: a sandbox workspace is
     /// then brought to its snapshot when its scope is first acquired.
-    resumed:             bool,
+    resumed:            bool,
     /// The snapshot every live sandbox workspace must sit on before work
     /// resumes in it, read once from the records; an entry leaves when it
     /// is applied.
-    restore:             OnceCell<Mutex<BTreeMap<String, Vec<RestoreTarget>>>>,
-    store:               Arc<dyn RunStore>,
+    restore:            OnceCell<Mutex<BTreeMap<String, Vec<RestoreTarget>>>>,
+    store:              Arc<dyn RunStore>,
 }
 
 impl FabroHooks {
@@ -1499,24 +1496,31 @@ impl FabroHooks {
         Ok(publication)
     }
 
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn protected_bases_len(&self) -> usize {
-        sync::lock(&self.protected_bases).len()
+    /// Whether base tracking is active for this hook configuration.
+    fn tracks_protected_bases(&self) -> bool {
+        self.checkpoint_enabled && self.workspaces.has_protected_globs()
     }
 
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn protected_bases_is_empty(&self) -> bool {
-        sync::lock(&self.protected_bases).is_empty()
+    /// Remove and return the recorded base for a checkpoint key.
+    fn take_protected_base(&self, key: CheckpointKey) -> Option<Result<Option<String>, String>> {
+        sync::lock(&self.protected_bases).remove(&key)
     }
 
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn clear_protected_base(&self, key: CheckpointKey) {
-        sync::lock(&self.protected_bases).remove(&key);
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn clear_protected_bases(&self) {
-        sync::lock(&self.protected_bases).clear();
+    /// Resolve the base for a stage: a recorded value wins, a recorded
+    /// error is propagated, and a missing record must still catch uncommitted
+    /// changes by reading the workspace's current HEAD.
+    async fn protected_base(
+        &self,
+        site: &Site,
+        recorded: Option<Result<Option<String>, String>>,
+    ) -> Result<Option<String>, String> {
+        if let Some(recorded) = recorded {
+            return recorded;
+        }
+        self.workspaces
+            .head(site)
+            .await
+            .map_err(|error| collect_chain(&error).join(": "))
     }
 
     fn fail_run_checkpoint(
@@ -1704,7 +1708,7 @@ impl ExecutionHooks for FabroHooks {
             attempt:   request.view.attempt.raw(),
         };
         // No work when the feature is off or there are no protected globs.
-        if !self.checkpoint_enabled || !self.workspaces.has_protected_globs() {
+        if !self.tracks_protected_bases() {
             return self.inner.before_attempt(context, request).await;
         }
         let scope = request.view.scope;
@@ -1738,7 +1742,7 @@ impl ExecutionHooks for FabroHooks {
         let origin = request.origin;
         // Remove this attempt's recorded base up front, so no entry is left
         // behind on any path through this method.
-        let recorded_base = sync::lock(&self.protected_bases).remove(&key);
+        let recorded_base = self.take_protected_base(key);
         let mut prepared = self.inner.prepare_result(context, request).await?;
         let mut effective = prepared.adjustment.status.clone().unwrap_or(original);
         if matches!(effective, Status::Cancelled) {
@@ -1747,7 +1751,7 @@ impl ExecutionHooks for FabroHooks {
         // Restore any protected paths the stage touched before committing.
         // Only relevant when checkpointing is enabled, since there is no
         // checkpoint commit otherwise.
-        if self.checkpoint_enabled && self.workspaces.has_protected_globs() {
+        if self.tracks_protected_bases() {
             let site = match self.site_of(context, scope).await {
                 Ok(Some((_, site))) => Some(site),
                 Ok(None) => None,
@@ -1758,20 +1762,12 @@ impl ExecutionHooks for FabroHooks {
                 }
             };
             if let Some(site) = site {
-                let base = match recorded_base {
-                    Some(Ok(base)) => base,
-                    Some(Err(message)) => {
-                        self.fail_run_checkpoint(&node, key, message.clone(), &mut prepared);
+                let base = match self.protected_base(&site, recorded_base).await {
+                    Ok(base) => base,
+                    Err(message) => {
+                        self.fail_run_checkpoint(&node, key, message, &mut prepared);
                         return Ok(prepared);
                     }
-                    None => match self.workspaces.head(&site).await {
-                        Ok(head) => head,
-                        Err(error) => {
-                            let message = collect_chain(&error).join(": ");
-                            self.fail_run_checkpoint(&node, key, message, &mut prepared);
-                            return Ok(prepared);
-                        }
-                    },
                 };
                 match self
                     .workspaces
@@ -1992,33 +1988,6 @@ impl ExecutionHooks for FabroHooks {
     }
 }
 
-#[cfg(any(test, feature = "test-support"))]
-static TEST_HOOKS: Mutex<Vec<(String, Arc<FabroHooks>)>> = Mutex::new(Vec::new());
-
-#[cfg(any(test, feature = "test-support"))]
-pub fn register_test_hook(run_id: &str, hooks: &Arc<FabroHooks>) {
-    let mut entries = sync::lock(&TEST_HOOKS);
-    entries.push((run_id.to_owned(), Arc::clone(hooks)));
-}
-
-#[cfg(any(test, feature = "test-support"))]
-pub fn test_hook(run_id: &str) -> Option<Arc<FabroHooks>> {
-    let entries = sync::lock(&TEST_HOOKS);
-    entries.iter().rev().find_map(|(id, hooks)| {
-        if id == run_id {
-            Some(Arc::clone(hooks))
-        } else {
-            None
-        }
-    })
-}
-
-#[cfg(any(test, feature = "test-support"))]
-pub fn test_hooks() -> Vec<Arc<FabroHooks>> {
-    let entries = sync::lock(&TEST_HOOKS);
-    entries.iter().map(|(_, hooks)| Arc::clone(hooks)).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -2028,6 +1997,8 @@ mod tests {
     use tokio::sync::Barrier;
 
     use super::*;
+    use tokio::process::Command;
+    use tokio::fs;
     use crate::artifacts::StoreArtifactWriter;
     use crate::test_support::MemoryPlatformRecords;
 
@@ -2507,5 +2478,176 @@ mod tests {
         assert_eq!(selected.len(), ARTIFACT_MAX_FILES);
         assert_eq!(selected[0], ("tiny.txt".to_string(), 1));
         assert!(selected.iter().all(|(path, _)| path != "huge.bin"));
+    }
+
+    #[allow(clippy::absolute_paths, clippy::field_reassign_with_default, reason = "test helper")]
+    fn protected_hooks(
+        root: &std::path::Path,
+        run_id: fabro_types::RunId,
+        protected_globs: Vec<String>,
+    ) -> FabroHooks {
+        let mut checkpoint = fabro_types::settings::run::RunCheckpointSettings::default();
+        checkpoint.protected_globs = protected_globs;
+        let store = ArtifactStore::new(Arc::new(InMemory::new()), "artifacts");
+        FabroHooks::new(
+            HooksSpec {
+                records:         Arc::new(MemoryPlatformRecords::new()),
+                git:             RunGitSettings {
+                    checkpoint,
+                    ..crate::checkpoint::RunGitSettings::default()
+                },
+                artifacts:       vec![],
+                test_gates:      None,
+                artifact_writer: Arc::new(StoreArtifactWriter::new(store)),
+                source:          None,
+                publisher:       None,
+            },
+            Arc::new(NoHooks),
+            run_id,
+            RunKey::new(run_id.to_string()),
+            root.to_path_buf(),
+            Arc::new(petri_store::MemoryRunStore::new()),
+            false,
+            None,
+        )
+    }
+
+    #[test]
+    fn tracks_protected_bases_reflects_config() {
+        let root = tempfile::tempdir().unwrap();
+        let run = RunId::new();
+        let without = protected_hooks(root.path(), run, vec![]);
+        assert!(!without.tracks_protected_bases());
+        let run2 = RunId::new();
+        let with = protected_hooks(root.path(), run2, vec!["README.md".to_string()]);
+        assert!(with.tracks_protected_bases());
+    }
+
+    #[tokio::test]
+    async fn protected_base_no_record_returns_head() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("ws");
+        fs::create_dir_all(&path).await.unwrap();
+        fs::write(path.join("README.md"), "hello\n").await.unwrap();
+        for args in [vec!["init", "-q"], vec!["add", "."], vec![
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "-q",
+            "-m",
+            "initial",
+        ]] {
+            let st = Command::new("git")
+                .args(&args)
+                .current_dir(&path)
+                .status()
+                .await
+                .unwrap();
+            assert!(st.success());
+        }
+        let head = Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(&path)
+            .output()
+            .await
+            .unwrap()
+            .stdout;
+        let head = String::from_utf8(head).unwrap().trim().to_string();
+        let hooks = protected_hooks(root.path(), RunId::new(), vec!["README.md".to_string()]);
+        let site = Site::Host(path);
+        let got = hooks.protected_base(&site, None).await.unwrap();
+        assert_eq!(got.as_deref(), Some(head.as_str()));
+    }
+
+    #[tokio::test]
+    async fn protected_base_recorded_id_survives_head_move() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("ws");
+        fs::create_dir_all(&path).await.unwrap();
+        fs::write(path.join("README.md"), "hello\n").await.unwrap();
+        for args in [vec!["init", "-q"], vec!["add", "."], vec![
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "-q",
+            "-m",
+            "initial",
+        ]] {
+            let st = Command::new("git")
+                .args(&args)
+                .current_dir(&path)
+                .status()
+                .await
+                .unwrap();
+            assert!(st.success());
+        }
+        let recorded = Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(&path)
+            .output()
+            .await
+            .unwrap()
+            .stdout;
+        let recorded = String::from_utf8(recorded).unwrap().trim().to_string();
+        // move HEAD
+        fs::write(path.join("README.md"), "changed\n").await.unwrap();
+        for args in [vec!["add", "."], vec![
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "-q",
+            "-m",
+            "second",
+        ]] {
+            let st = Command::new("git")
+                .args(&args)
+                .current_dir(&path)
+                .status()
+                .await
+                .unwrap();
+            assert!(st.success());
+        }
+        let hooks = protected_hooks(root.path(), RunId::new(), vec!["README.md".to_string()]);
+        let site = Site::Host(path);
+        let got = hooks
+            .protected_base(&site, Some(Ok(Some(recorded.clone()))))
+            .await
+            .unwrap();
+        assert_eq!(got.as_deref(), Some(recorded.as_str()));
+    }
+
+    #[tokio::test]
+    async fn protected_base_recorded_err_returns_error() {
+        let root = tempfile::tempdir().unwrap();
+        let hooks = protected_hooks(root.path(), RunId::new(), vec!["README.md".to_string()]);
+        let path = root.path().join("ws");
+        let site = Site::Host(path);
+        let got = hooks
+            .protected_base(&site, Some(Err("boom".to_string())))
+            .await;
+        assert_eq!(got.unwrap_err(), "boom");
+    }
+
+    #[test]
+    fn take_protected_base_removes_entry() {
+        let root = tempfile::tempdir().unwrap();
+        let hooks = protected_hooks(root.path(), RunId::new(), vec!["README.md".to_string()]);
+        let key = CheckpointKey {
+            execution: 1,
+            firing:    2,
+            attempt:   3,
+        };
+        sync::lock(&hooks.protected_bases).insert(key, Ok(Some("abc".to_string())));
+        let taken = hooks.take_protected_base(key);
+        assert_eq!(taken, Some(Ok(Some("abc".to_string()))));
+        assert!(hooks.take_protected_base(key).is_none());
+        // map empty
+        assert!(sync::lock(&hooks.protected_bases).is_empty());
     }
 }

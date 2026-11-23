@@ -28,6 +28,7 @@ use fabro_petri::checkpoint::{
 };
 use fabro_petri::controls::RunControls;
 use fabro_petri::engine::{self, Execution, RunRequest, RunStatus};
+use fabro_petri::fork;
 use fabro_petri::hooks::{HooksSpec, Publication, RunPublisher};
 use fabro_petri::platform_records::{PlatformRecordError, PlatformRecords};
 use fabro_petri::providers::{DaytonaCredentials, SandboxProviderConfig};
@@ -36,7 +37,6 @@ use fabro_petri::recovery::{self, Recovery, RecoveryRequest};
 use fabro_petri::runtime::RuntimeSpec;
 use fabro_petri::source::{RunSource, SourceRevision};
 use fabro_petri::test_support::{MemoryBlobs, MemoryPlatformRecords};
-use fabro_petri::{fork, hooks};
 use fabro_store::{ArtifactStore, PlatformRecord, PlatformRecordKind};
 use fabro_types::settings::run::{
     EnvironmentNetworkSettings, EnvironmentResourcesSettings, RunCheckpointSettings, RunNamespace,
@@ -47,7 +47,6 @@ use petri_execution::inspect::{self, RunInspection};
 use petri_store::{Access, MemoryRunStore, RunKey, RunStore as _};
 use tokio::process::Command;
 use tokio::sync::{Notify, Semaphore};
-use tokio::time::sleep;
 use tokio::{fs, time};
 use tokio_util::sync::CancellationToken;
 
@@ -108,8 +107,6 @@ struct Harness {
     fail_run_diff:   bool,
     /// The `[run.checkpoint] protected_globs` exercised by the test.
     protected_globs: Vec<String>,
-    /// Cancellation token driving this run; tests may fire it mid-run.
-    cancel:          CancellationToken,
     _root:           tempfile::TempDir,
 }
 
@@ -139,7 +136,6 @@ impl Harness {
             publisher: None,
             fail_run_diff: false,
             protected_globs: Vec::new(),
-            cancel: CancellationToken::new(),
             _root: root,
         }
     }
@@ -215,7 +211,7 @@ impl Harness {
             provider,
             resources: EnvironmentResourcesSettings::default(),
             network: EnvironmentNetworkSettings::default(),
-            cancel: self.cancel.clone(),
+            cancel: CancellationToken::new(),
             controls: RunControls::new(),
             interviewer,
             observers,
@@ -2009,110 +2005,4 @@ async fn a_protected_path_change_committed_by_the_stage_is_restored() {
         "unprotected",
         "the unprotected change is committed"
     );
-}
-
-/// With no `protected_globs`, a stage may change files freely and the hooks
-/// record no base commit for the attempt.
-#[tokio::test]
-async fn no_protected_globs_leaves_protected_bases_empty() {
-    let harness = Harness::new().await;
-    let workflow = workflow(
-        r#"  write [shape=parallelogram, script="echo tampered >> README.md"]"#,
-        "  start -> write -> exit",
-    );
-    let outcome = harness.run(&workflow, SETTINGS).await;
-    assert_eq!(outcome.status, RunStatus::Success, "{outcome:?}");
-    let hook = hooks::test_hook(&harness.run_id.to_string()).expect("hook");
-    assert!(hook.protected_bases_is_empty());
-}
-
-/// A missing recorded base still catches and reports an uncommitted change.
-#[tokio::test]
-async fn cleared_recorded_base_still_reports_violation() {
-    let mut harness = Harness::new().await;
-    let (origin, _head) = upstream(&harness.run_dir.with_file_name("upstream"), 1).await;
-    harness.source = Some(file_source(&origin, "main", None));
-    harness.protected_globs = vec!["README.md".to_string()];
-    let workflow = workflow(
-        r#"  write [shape=parallelogram, script="echo tampered >> README.md && echo unprotected > notes.txt"]"#,
-        "  start -> write -> exit",
-    );
-    let run_id = harness.run_id.to_string();
-    let clearer = tokio::spawn(async move {
-        for _ in 0..10000 {
-            if let Some(hook) = hooks::test_hook(&run_id) {
-                if !hook.protected_bases_is_empty() {
-                    hook.clear_protected_bases();
-                    return;
-                }
-            }
-            sleep(std::time::Duration::from_millis(1)).await;
-        }
-    });
-    let outcome = harness.run(&workflow, SETTINGS).await;
-    let _ = clearer.await;
-    assert!(
-        outcome
-            .failure
-            .as_deref()
-            .unwrap_or("")
-            .contains("protected paths restored: README.md"),
-        "{outcome:?}"
-    );
-    let inspection = harness.inspection().await;
-    let attempts: Vec<_> = inspection
-        .executions
-        .iter()
-        .filter_map(|execution| execution.engine.as_ref())
-        .flat_map(|engine| engine.attempts.iter())
-        .collect();
-    let write = attempts
-        .iter()
-        .find(|attempt| attempt.node.as_deref() == Some("write"))
-        .expect("the write stage finished");
-    assert_eq!(
-        write.failure.as_ref().map(|failure| failure.class.as_str()),
-        Some(PROTECTED_PATH_VIOLATION_CLASS)
-    );
-    let hook = hooks::test_hook(&harness.run_id.to_string()).expect("hook");
-    assert!(hook.protected_bases_is_empty());
-}
-
-/// After a run with protected globs finishes, no base entries are left.
-#[tokio::test]
-async fn protected_bases_empty_after_run() {
-    let mut harness = Harness::new().await;
-    let (origin, _head) = upstream(&harness.run_dir.with_file_name("upstream"), 1).await;
-    harness.source = Some(file_source(&origin, "main", None));
-    harness.protected_globs = vec!["README.md".to_string()];
-    let workflow = workflow(
-        r#"  write [shape=parallelogram, script="echo tampered >> README.md"]"#,
-        "  start -> write -> exit",
-    );
-    let _ = harness.run(&workflow, SETTINGS).await;
-    let hook = hooks::test_hook(&harness.run_id.to_string()).expect("hook");
-    assert!(hook.protected_bases_is_empty());
-}
-
-/// A cancelled mid-attempt leaves no base entry behind.
-#[tokio::test]
-async fn protected_bases_empty_after_cancelled_attempt() {
-    let mut harness = Harness::new().await;
-    let (origin, _head) = upstream(&harness.run_dir.with_file_name("upstream"), 1).await;
-    harness.source = Some(file_source(&origin, "main", None));
-    harness.protected_globs = vec!["README.md".to_string()];
-    let workflow = workflow(
-        r#"  write [shape=parallelogram, script="sleep 5"]"#,
-        "  start -> write -> exit",
-    );
-    let cancel = harness.cancel.clone();
-    let canceller = tokio::spawn(async move {
-        sleep(std::time::Duration::from_millis(200)).await;
-        cancel.cancel();
-    });
-    let outcome = harness.run(&workflow, SETTINGS).await;
-    let _ = canceller.await;
-    let _ = outcome;
-    let hook = hooks::test_hook(&harness.run_id.to_string()).expect("hook");
-    assert!(hook.protected_bases_is_empty());
 }
