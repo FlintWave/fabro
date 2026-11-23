@@ -10,7 +10,7 @@ Fabro can be used as a Rust SDK with two primary entry points:
 
 Both can be used independently of Fabro's workflow engine.
 
-## Agent (`pebble-coding-agent` over a sandbox-driver sandbox)
+## Agent (`pebble-coding-agent` over `fabro-sandbox`)
 
 Fabro does not ship its own agent loop. Its agent stages run pebble's `CodingAgent`, and pebble's `Environment` trait is what the agent's tools act through: the local filesystem, a Docker container, or a cloud sandbox. Fabro adapts a sandbox-driver `Sandbox` to that trait with `pebble_coding_agent::sandbox_driver::SandboxEnvironment`. The agent loop streams model responses, executes tool calls (`shell`, `read_file`, `write_file`, `edit_file`, `apply_patch`, `glob`, `grep`, `web_fetch`, `web_search`, subagents), feeds results back, and repeats until the model answers or a limit is hit.
 
