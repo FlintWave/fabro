@@ -1993,6 +1993,7 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use fabro_store::{ArtifactStore, StoredPlatformRecord};
+    use fabro_types::settings::run::RunCheckpointSettings;
     use object_store::memory::InMemory;
     use tokio::fs;
     use tokio::process::Command;
@@ -2480,25 +2481,18 @@ mod tests {
         assert!(selected.iter().all(|(path, _)| path != "huge.bin"));
     }
 
-    #[allow(
-        clippy::absolute_paths,
-        clippy::field_reassign_with_default,
-        reason = "test helper"
-    )]
-    fn protected_hooks(
-        root: &std::path::Path,
-        run_id: fabro_types::RunId,
-        protected_globs: Vec<String>,
-    ) -> FabroHooks {
-        let mut checkpoint = fabro_types::settings::run::RunCheckpointSettings::default();
-        checkpoint.protected_globs = protected_globs;
+    fn protected_hooks(root: &Path, run_id: RunId, protected_globs: Vec<String>) -> FabroHooks {
+        let checkpoint = RunCheckpointSettings {
+            protected_globs,
+            ..RunCheckpointSettings::default()
+        };
         let store = ArtifactStore::new(Arc::new(InMemory::new()), "artifacts");
         FabroHooks::new(
             HooksSpec {
                 records:         Arc::new(MemoryPlatformRecords::new()),
                 git:             RunGitSettings {
                     checkpoint,
-                    ..crate::checkpoint::RunGitSettings::default()
+                    ..RunGitSettings::default()
                 },
                 artifacts:       vec![],
                 test_gates:      None,
@@ -2516,22 +2510,8 @@ mod tests {
         )
     }
 
-    #[test]
-    fn tracks_protected_bases_reflects_config() {
-        let root = tempfile::tempdir().unwrap();
-        let run = RunId::new();
-        let without = protected_hooks(root.path(), run, vec![]);
-        assert!(!without.tracks_protected_bases());
-        let run2 = RunId::new();
-        let with = protected_hooks(root.path(), run2, vec!["README.md".to_string()]);
-        assert!(with.tracks_protected_bases());
-    }
-
-    #[tokio::test]
-    async fn protected_base_no_record_returns_head() {
-        let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("ws");
-        fs::create_dir_all(&path).await.unwrap();
+    async fn init_repo(path: &Path) -> String {
+        fs::create_dir_all(path).await.unwrap();
         fs::write(path.join("README.md"), "hello\n").await.unwrap();
         for args in [vec!["init", "-q"], vec!["add", "."], vec![
             "-c",
@@ -2543,64 +2523,25 @@ mod tests {
             "-m",
             "initial",
         ]] {
-            let st = Command::new("git")
+            let status = Command::new("git")
                 .args(&args)
-                .current_dir(&path)
+                .current_dir(path)
                 .status()
                 .await
                 .unwrap();
-            assert!(st.success());
+            assert!(status.success());
         }
-        let head = Command::new("git")
+        let output = Command::new("git")
             .args(["rev-parse", "HEAD"])
-            .current_dir(&path)
+            .current_dir(path)
             .output()
-            .await
-            .unwrap()
-            .stdout;
-        let head = String::from_utf8(head).unwrap().trim().to_string();
-        let hooks = protected_hooks(root.path(), RunId::new(), vec!["README.md".to_string()]);
-        let site = Site::Host(path);
-        let got = hooks.protected_base(&site, None).await.unwrap();
-        assert_eq!(got.as_deref(), Some(head.as_str()));
-    }
-
-    #[tokio::test]
-    async fn protected_base_recorded_id_survives_head_move() {
-        let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("ws");
-        fs::create_dir_all(&path).await.unwrap();
-        fs::write(path.join("README.md"), "hello\n").await.unwrap();
-        for args in [vec!["init", "-q"], vec!["add", "."], vec![
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@example.com",
-            "commit",
-            "-q",
-            "-m",
-            "initial",
-        ]] {
-            let st = Command::new("git")
-                .args(&args)
-                .current_dir(&path)
-                .status()
-                .await
-                .unwrap();
-            assert!(st.success());
-        }
-        let recorded = Command::new("git")
-            .args(["rev-parse", "HEAD"])
-            .current_dir(&path)
-            .output()
-            .await
-            .unwrap()
-            .stdout;
-        let recorded = String::from_utf8(recorded).unwrap().trim().to_string();
-        // move HEAD
-        fs::write(path.join("README.md"), "changed\n")
             .await
             .unwrap();
+        String::from_utf8(output.stdout).unwrap().trim().to_string()
+    }
+
+    async fn commit_readme(path: &Path, content: &str) -> String {
+        fs::write(path.join("README.md"), content).await.unwrap();
         for args in [vec!["add", "."], vec![
             "-c",
             "user.name=t",
@@ -2611,14 +2552,52 @@ mod tests {
             "-m",
             "second",
         ]] {
-            let st = Command::new("git")
+            let status = Command::new("git")
                 .args(&args)
-                .current_dir(&path)
+                .current_dir(path)
                 .status()
                 .await
                 .unwrap();
-            assert!(st.success());
+            assert!(status.success());
         }
+        let output = Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(path)
+            .output()
+            .await
+            .unwrap();
+        String::from_utf8(output.stdout).unwrap().trim().to_string()
+    }
+
+    #[test]
+    fn base_tracking_is_off_without_protected_globs() {
+        let root = tempfile::tempdir().unwrap();
+        let run = RunId::new();
+        let without = protected_hooks(root.path(), run, vec![]);
+        assert!(!without.tracks_protected_bases());
+        let run2 = RunId::new();
+        let with = protected_hooks(root.path(), run2, vec!["README.md".to_string()]);
+        assert!(with.tracks_protected_bases());
+    }
+
+    #[tokio::test]
+    async fn a_missing_recorded_base_falls_back_to_the_workspace_head() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("ws");
+        let head = init_repo(&path).await;
+        let hooks = protected_hooks(root.path(), RunId::new(), vec!["README.md".to_string()]);
+        let site = Site::Host(path);
+        let got = hooks.protected_base(&site, None).await.unwrap();
+        assert_eq!(got.as_deref(), Some(head.as_str()));
+    }
+
+    #[tokio::test]
+    async fn a_recorded_base_is_used_after_head_moves() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("ws");
+        let recorded = init_repo(&path).await;
+        let new_head = commit_readme(&path, "changed\n").await;
+        assert_ne!(recorded, new_head);
         let hooks = protected_hooks(root.path(), RunId::new(), vec!["README.md".to_string()]);
         let site = Site::Host(path);
         let got = hooks
@@ -2629,7 +2608,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn protected_base_recorded_err_returns_error() {
+    async fn a_recorded_base_error_is_returned() {
         let root = tempfile::tempdir().unwrap();
         let hooks = protected_hooks(root.path(), RunId::new(), vec!["README.md".to_string()]);
         let path = root.path().join("ws");
@@ -2641,7 +2620,7 @@ mod tests {
     }
 
     #[test]
-    fn take_protected_base_removes_entry() {
+    fn taking_a_recorded_base_removes_it() {
         let root = tempfile::tempdir().unwrap();
         let hooks = protected_hooks(root.path(), RunId::new(), vec!["README.md".to_string()]);
         let key = CheckpointKey {
@@ -2653,7 +2632,6 @@ mod tests {
         let taken = hooks.take_protected_base(key);
         assert_eq!(taken, Some(Ok(Some("abc".to_string()))));
         assert!(hooks.take_protected_base(key).is_none());
-        // map empty
         assert!(sync::lock(&hooks.protected_bases).is_empty());
     }
 }
