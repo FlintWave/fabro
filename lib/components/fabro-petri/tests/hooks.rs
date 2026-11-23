@@ -2006,4 +2006,3 @@ async fn a_protected_path_change_committed_by_the_stage_is_restored() {
         "the unprotected change is committed"
     );
 }
-
