@@ -15,8 +15,8 @@ Every human interaction is modeled as a `Question` with a type that determines h
 |---|---|---|
 | `YesNo` | Binary yes/no decision | `[Y/N]` prompt |
 | `Confirmation` | Confirm an action (like YesNo) | `[Y/N]` prompt |
-| `MultipleChoice` | Pick one option from a list | Arrow-key selector or numbered list |
-| `MultiSelect` | Pick one or more from a list | Checkbox selector |
+| `MultipleChoice` | Pick one option from a list | Numbered list with `Select:` prompt |
+| `MultiSelect` | Pick one or more from a list | Numbered list with `Select:` prompt |
 | `Freeform` | Open-ended text input | `>` prompt |
 
 ### Question structure
@@ -69,7 +69,7 @@ The `Interviewer` trait has a simple interface (`ask(question) → answer`), and
 
 ### Console
 
-The default for CLI runs. On a TTY, the console interviewer uses interactive widgets (arrow-key selection, checkbox multi-select, confirm prompts) via `dialoguer`. When stdin is piped (non-TTY), it falls back to a line-based reader with numbered options.
+The default for CLI runs. The console interviewer presents a line-based prompt on TTYs and when stdin is piped alike: numbered options for multiple-choice and multi-select questions, a `[Y/N]:` prompt for yes/no and confirmation questions, and a `>` prompt for freeform input. Answer by typing a number, `y`/`n`, or free text and pressing Enter.
 
 ```bash
 fabro run workflow.fabro

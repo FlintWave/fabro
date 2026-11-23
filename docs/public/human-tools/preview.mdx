@@ -6,7 +6,7 @@ description: "Preview running applications in sandbox environments from your bro
 When an agent starts a web server or other network service inside a sandbox, you can generate a time-limited preview URL to access it from your browser, with no port forwarding or SSH tunnels required. This lets you visually inspect what the agent is building, test interactive features, and verify UI changes while the workflow is still running.
 
 <Note>
-Preview URLs require the **Daytona** sandbox provider. Local, Docker, and exe.dev sandboxes do not support this feature.
+A signed, token-authenticated preview URL that works from any browser is available only with the **Daytona** sandbox provider (`--signed`). Plain (unsigned) preview URLs, backed by a local port forward, are also available for other providers that support preview URLs, such as Docker. Local and exe.dev sandboxes may not support preview URLs.
 </Note>
 
 ## How it works
@@ -20,7 +20,7 @@ When you request a preview, Fabro generates a time-limited, token-authenticated 
 
 ## Using preview from the CLI
 
-Use `fabro sandbox preview` to generate a preview URL for any run with an active Daytona sandbox:
+Use `fabro sandbox preview` to generate a preview URL for any run with an active sandbox that supports preview URLs:
 
 ```bash
 fabro sandbox preview <run-id> 3000              # URL + token + curl example
