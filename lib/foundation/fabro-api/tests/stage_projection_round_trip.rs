@@ -234,6 +234,16 @@ fn stage_projection_without_inference_round_trips() {
     assert_eq!(stage.live_inference_ms, 0);
     assert_eq!(stage.live_tool_ms, 0);
     assert_eq!(serde_json::to_value(stage).unwrap(), value);
+
+    // A projection written before `attempt_cost_usd_micros` existed still
+    // deserializes.
+    let mut older = value.clone();
+    older
+        .as_object_mut()
+        .unwrap()
+        .remove("attempt_cost_usd_micros");
+    let stage: StageProjection = serde_json::from_value(older).unwrap();
+    assert_eq!(stage.attempt_cost_usd_micros, 0);
 }
 
 #[test]

@@ -398,6 +398,16 @@ impl CheckpointLedger {
     }
 }
 
+/// The budget exhaustion a charge reports: what the run had spent when the
+/// charge crossed the cap, the cap, and the message the run's failure
+/// carries.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct BudgetExhausted {
+    spent_usd_micros: u64,
+    cap_usd_micros:   u64,
+    message:          String,
+}
+
 /// The run's spend cap and the attempts charged against it.
 struct RunBudget {
     cap_usd_micros: Option<u64>,
@@ -407,7 +417,7 @@ struct RunBudget {
 struct RunBudgetInner {
     total_usd_micros: u64,
     counted:          HashSet<CheckpointKey>,
-    failure:          Option<String>,
+    exhausted:        Option<BudgetExhausted>,
 }
 
 impl RunBudget {
@@ -417,50 +427,44 @@ impl RunBudget {
             inner: Mutex::new(RunBudgetInner {
                 total_usd_micros: seed_usd_micros,
                 counted:          HashSet::new(),
-                failure:          None,
+                exhausted:        None,
             }),
         }
     }
 
-    fn cap_usd_micros(&self) -> Option<u64> {
-        self.cap_usd_micros
-    }
-
-    fn spent_usd_micros(&self) -> u64 {
-        sync::lock(&self.inner).total_usd_micros
-    }
-
     fn failure(&self) -> Option<String> {
-        sync::lock(&self.inner).failure.clone()
+        sync::lock(&self.inner)
+            .exhausted
+            .as_ref()
+            .map(|exhausted| exhausted.message.clone())
     }
 
-    /// Charge one attempt. Returns whether the budget is now exhausted.
-    fn charge(&self, key: CheckpointKey, cost: u64) -> bool {
-        let Some(cap) = self.cap_usd_micros else {
-            let mut inner = sync::lock(&self.inner);
-            if inner.counted.insert(key) {
-                inner.total_usd_micros = inner.total_usd_micros.saturating_add(cost);
-            }
-            return false;
-        };
+    /// Charge one attempt. A run without a cap spends freely: nothing is
+    /// counted and nothing comes back. Under a cap the attempt's key counts
+    /// once; a key counted already returns the stored exhaustion, if the
+    /// budget is exhausted.
+    fn charge(&self, key: CheckpointKey, cost: u64) -> Option<BudgetExhausted> {
+        let cap = self.cap_usd_micros?;
         let mut inner = sync::lock(&self.inner);
         if !inner.counted.insert(key) {
-            // already counted: report exhaustion by current total
-            return inner.total_usd_micros >= cap || inner.failure.is_some();
+            return inner.exhausted.clone();
         }
         inner.total_usd_micros = inner.total_usd_micros.saturating_add(cost);
         let spent = inner.total_usd_micros;
-        if spent >= cap {
-            let message = format!(
+        if spent < cap {
+            return None;
+        }
+        let exhausted = BudgetExhausted {
+            spent_usd_micros: spent,
+            cap_usd_micros:   cap,
+            message:          format!(
                 "run budget exhausted: spent {} of {}",
                 format_budget_usd(spent),
                 format_budget_usd(cap)
-            );
-            inner.failure = Some(message);
-            true
-        } else {
-            false
-        }
+            ),
+        };
+        inner.exhausted = Some(exhausted.clone());
+        Some(exhausted)
     }
 }
 
@@ -1721,52 +1725,6 @@ mod format_budget_usd_tests {
     }
 }
 
-#[cfg(test)]
-mod budget_type_tests {
-    use super::{CheckpointKey, RunBudget};
-
-    #[test]
-    fn charges_once_exhausts_at_cap_and_never_without_cap() {
-        let budget = RunBudget::new(Some(10), 0);
-        assert!(!budget.charge(
-            CheckpointKey {
-                execution: 1,
-                firing:    1,
-                attempt:   1,
-            },
-            6
-        ));
-        // same key again counts once, so still not exhausted
-        assert!(!budget.charge(
-            CheckpointKey {
-                execution: 1,
-                firing:    1,
-                attempt:   1,
-            },
-            6
-        ));
-        // new key brings total to exactly the cap
-        assert!(budget.charge(
-            CheckpointKey {
-                execution: 1,
-                firing:    2,
-                attempt:   1,
-            },
-            4
-        ));
-
-        let uncapped = RunBudget::new(None, 0);
-        assert!(!uncapped.charge(
-            CheckpointKey {
-                execution: 2,
-                firing:    1,
-                attempt:   1,
-            },
-            100
-        ));
-    }
-}
-
 #[async_trait::async_trait]
 impl ExecutionHooks for FabroHooks {
     async fn before_attempt(
@@ -1828,31 +1786,22 @@ impl ExecutionHooks for FabroHooks {
         if checkpoint_ok {
             let usage = projection::attempt_usage(&metrics);
             let cost = usage.cost.map_or(0, |cost| cost.usd_micros);
-            if self.budget.charge(key, cost) {
-                let spent = self.budget.spent_usd_micros();
-                let cap = self.budget.cap_usd_micros().unwrap_or(0);
-                let message = self.budget.failure().unwrap_or_else(|| {
-                    format!(
-                        "run budget exhausted: spent {} of {}",
-                        format_budget_usd(spent),
-                        format_budget_usd(cap)
-                    )
-                });
+            if let Some(exhausted) = self.budget.charge(key, cost) {
                 warn!(
                     run_id = %self.run_id,
                     node,
                     execution = key.execution,
                     firing = key.firing,
                     attempt = key.attempt,
-                    spent_usd_micros = spent,
-                    cap_usd_micros = cap,
+                    spent_usd_micros = exhausted.spent_usd_micros,
+                    cap_usd_micros = exhausted.cap_usd_micros,
                     "run budget exhausted; the run ends"
                 );
-                self.fail_run(&message);
+                self.fail_run(&exhausted.message);
                 prepared.adjustment.status = Some(Status::Failure(
-                    FailureInfo::new(message.clone()).with_class(BUDGET_EXHAUSTED_CLASS),
+                    FailureInfo::new(exhausted.message.clone()).with_class(BUDGET_EXHAUSTED_CLASS),
                 ));
-                prepared.adjustment.reason = Some(message);
+                prepared.adjustment.reason = Some(exhausted.message);
             }
         }
         Ok(prepared)
@@ -2525,5 +2474,47 @@ mod tests {
         assert_eq!(selected.len(), ARTIFACT_MAX_FILES);
         assert_eq!(selected[0], ("tiny.txt".to_string(), 1));
         assert!(selected.iter().all(|(path, _)| path != "huge.bin"));
+    }
+
+    fn attempt_key(firing: u64) -> CheckpointKey {
+        CheckpointKey {
+            execution: 1,
+            firing,
+            attempt: 1,
+        }
+    }
+
+    #[test]
+    fn an_attempts_key_is_charged_once() {
+        let budget = RunBudget::new(Some(10), 0);
+        assert_eq!(budget.charge(attempt_key(1), 6), None);
+        // The same key again counts nothing: with 6 counted twice the 12
+        // spent would have passed the cap.
+        assert_eq!(budget.charge(attempt_key(1), 6), None);
+    }
+
+    #[test]
+    fn charging_past_the_cap_exhausts_the_budget() {
+        let budget = RunBudget::new(Some(10), 0);
+        assert_eq!(budget.charge(attempt_key(1), 6), None);
+        let exhausted = budget
+            .charge(attempt_key(2), 4)
+            .expect("the cap is reached exactly");
+        assert_eq!(exhausted.spent_usd_micros, 10);
+        assert_eq!(exhausted.cap_usd_micros, 10);
+        assert_eq!(
+            exhausted.message,
+            "run budget exhausted: spent $0.000010 of $0.000010"
+        );
+        // A key counted already reports the stored exhaustion.
+        assert_eq!(budget.charge(attempt_key(1), 0), Some(exhausted));
+    }
+
+    #[test]
+    fn an_uncapped_budget_never_exhausts() {
+        let budget = RunBudget::new(None, 0);
+        assert_eq!(budget.charge(attempt_key(1), 100), None);
+        assert_eq!(budget.charge(attempt_key(1), 100), None);
+        assert_eq!(budget.failure(), None);
     }
 }
