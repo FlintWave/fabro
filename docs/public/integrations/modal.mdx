@@ -131,15 +131,15 @@ Dedicated Auto Endpoints use Modal compute billing instead of the Shared API tok
 
 ## Troubleshooting
 
-**Modal requests fail with 404** — Add the Modal endpoint URL as `base_url` under `[llm.providers.modal]`. Include `/v1`.
+**Modal requests fail with 404**. Add the Modal endpoint URL as `base_url` under `[llm.providers.modal]`. Include `/v1`.
 
-**Modal is not configured** — Set both `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` in the target server vault. One value is not sufficient.
+**Modal is not configured**. Set both `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` in the target server vault. One value is not sufficient.
 
-**401 or 403** — Confirm that the token pair belongs to the correct Modal workspace and environment. If the workspace uses RBAC, allow the token in that environment.
+**401 or 403**. Confirm that the token pair belongs to the correct Modal workspace and environment. If the workspace uses RBAC, allow the token in that environment.
 
-**404** — Confirm that the base URL is the endpoint URL followed by `/v1`, with no trailing slash.
+**404**. Confirm that the base URL is the endpoint URL followed by `/v1`, with no trailing slash.
 
-**Unknown model** — The built-in API ID is exactly `moonshotai/Kimi-K3`. Run `fabro model test --provider modal --model kimi-k3` to test the configured offering.
+**Unknown model**. The built-in API ID is exactly `moonshotai/Kimi-K3`. Run `fabro model test --provider modal --model kimi-k3` to test the configured offering.
 
 ## Further reading
 
