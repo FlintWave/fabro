@@ -26,7 +26,7 @@ Fabro is single-tenant software designed for small, trusted teams. The following
 - Deploy the web app on a private network. Use a Tailscale tailnet, VPN, or internal network to keep the web UI off the public internet.
 - Deploy the API on a private network. Only allow access from expected hosts (the web app, CI runners, developer machines). The API binds to `127.0.0.1` by default. Do not expose it with `--bind 0.0.0.0:32276` unless it is behind a firewall or private network.
 - Enforce source-IP restrictions upstream. Fabro does not provide inbound source-IP allowlisting. Use your reverse proxy, firewall, VPN, Tailscale ACLs, cloud load balancer, Kubernetes ingress, or platform policy to limit who can connect.
-- Use Daytona sandboxes with network controls. When running untrusted or generated code, use the Daytona sandbox provider with `network = "block"` or a CIDR-based allow list to restrict agent egress.
+- Use Daytona sandboxes with network controls. When running untrusted or generated code, use the Daytona sandbox provider with `mode = "block"` under `[environments.<slug>.network]`, or a CIDR-based allow list (`mode = "cidr_allow_list"` with `allow = ["..."]`), to restrict agent egress.
 
 ### Authentication
 
