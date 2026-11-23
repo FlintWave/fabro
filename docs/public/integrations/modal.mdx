@@ -1,9 +1,9 @@
 ---
 title: "Modal"
-description: "Run Kimi K3 through Modal's OpenAI-compatible inference endpoints"
+description: "Run models through Modal's OpenAI-compatible inference endpoints"
 ---
 
-[Modal](https://modal.com/) serves Kimi K3 through an OpenAI-compatible Shared API and through dedicated Auto Endpoints. Fabro ships a disabled `modal` provider entry for Kimi K3. Enable it after Modal gives you an endpoint URL.
+[Modal](https://modal.com/) serves inference through an OpenAI-compatible Shared API and through dedicated Auto Endpoints. Fabro ships a disabled `modal` provider entry with no built-in model rows; Modal assigns each workspace its own endpoint hostnames, so the available models come from your endpoint. Enable it after Modal gives you an endpoint URL.
 
 ## Prerequisites
 
@@ -72,25 +72,26 @@ Modal does not use a bearer API key for these endpoints. Fabro sends the vault v
 
 ## Included model
 
-| Fabro model slug | Modal API ID | Context | Input / cached input / output | Estimated speed |
-| --- | --- | --- | --- | --- |
-| `kimi-k3` | `moonshotai/Kimi-K3` | 1M tokens | $3.00 / $0.30 / $15.00 per MTok | 460 tok/s |
-
-The catalog marks Kimi K3 as supporting tools, vision, reasoning, and prompt caching. Modal's model ID is case-sensitive.
-
-## Use Kimi K3
+There is no built-in Modal model row. Modal's Shared Endpoint listing returns hostnames scoped to the caller's proxy token, so Fabro treats those hostnames as the model IDs (`modal/<endpoint-hostname>`). To use a built-in-style slug instead, add an operator row under `[llm.providers.modal.models.*]` in your own catalog overlay with Modal's exact endpoint model string as `api_model`.
 
 ```bash
 fabro model list --provider modal
-fabro model test --provider modal --model kimi-k3
-fabro run workflow.fabro --provider modal --model kimi-k3
+```
+
+## Use Kimi K3
+
+`fabro model list --provider modal` shows the endpoint hostnames your proxy token can reach. Select one as `modal/<endpoint-hostname>`, or the slug from an operator-defined row, when testing or running workflows:
+
+```bash
+fabro model test --provider modal --model modal/<endpoint-hostname>
+fabro run workflow.fabro --provider modal --model modal/<endpoint-hostname>
 ```
 
 When targeting a non-default remote server, pass the same `--server` value:
 
 ```bash
 fabro model list --server https://your-fabro.example --provider modal
-fabro model test --server https://your-fabro.example --provider modal --model kimi-k3
+fabro model test --server https://your-fabro.example --provider modal --model modal/<endpoint-hostname>
 ```
 
 In workflow stylesheets:
@@ -99,12 +100,12 @@ In workflow stylesheets:
 digraph Example {
     graph [
         model_stylesheet="
-            * { model: modal/kimi-k3; }
+            * { model: modal/<endpoint-hostname>; }
         "
     ]
 
     start [shape=Mdiamond, label="Start"]
-    work  [label="Work", prompt="Use Kimi K3 through Modal."]
+    work  [label="Work", prompt="Use Modal through the selected endpoint."]
     exit  [shape=Msquare, label="Exit"]
 
     start -> work -> exit
@@ -125,9 +126,9 @@ enabled = true
 
 ## Costs
 
-Fabro estimates Shared API costs from Modal's published Kimi K3 prices. Completion and reasoning tokens use the output rate. Modal responses do not include an authoritative charge, so Fabro reports the cost source as `catalog`.
+Fabro has no built-in Modal model prices. Costs for endpoint hostnames are Passthrough: each deployed endpoint is responsible for its own pricing, and Fabro does not ship an estimate for it.
 
-Dedicated Auto Endpoints use Modal compute billing instead of the Shared API token prices. The Fabro estimate does not represent that compute bill.
+Dedicated Auto Endpoints use Modal compute billing instead of Shared API token prices.
 
 ## Troubleshooting
 
@@ -139,7 +140,7 @@ Dedicated Auto Endpoints use Modal compute billing instead of the Shared API tok
 
 **404**. Confirm that the base URL is the endpoint URL followed by `/v1`, with no trailing slash.
 
-**Unknown model**. The built-in API ID is exactly `moonshotai/Kimi-K3`. Run `fabro model test --provider modal --model kimi-k3` to test the configured offering.
+**Unknown model**. Confirm the selected endpoint hostname matches one returned by `fabro model list --provider modal`, or the slug of an operator-defined row, then run `fabro model test --provider modal --model <model>`.
 
 ## Further reading
 
