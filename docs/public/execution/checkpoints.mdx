@@ -89,7 +89,7 @@ Resume an interrupted run from its durable checkpoint:
 fabro resume 01JKXYZ
 ```
 
-Fabro resolves the run by ID prefix, validates that durable state contains a checkpoint, and asks the server to continue execution. No workflow file or override flags are needed — all configuration is restored from persisted state.
+Fabro resolves the run by ID prefix, validates that durable state contains a checkpoint, and asks the server to continue execution. No workflow file or override flags are needed; all configuration is restored from persisted state.
 
 <Accordion title="What happens during resume">
 1. Fabro looks up the run directory by ID prefix
