@@ -61,17 +61,20 @@ The built-in catalog curates Converse-capable models, using cross-region inferen
 
 | Fabro model ID | Notes |
 | --- | --- |
-| `us.anthropic.claude-sonnet-4-6` | Provider default; Anthropic cache billing |
-| `us.anthropic.claude-opus-4-8` | Anthropic cache billing |
-| `us.anthropic.claude-haiku-4-5` | Provider small default |
-| `us.anthropic.claude-fable-5` | Frontier; sampling params pinned by Bedrock (Fabro drops `temperature`/`top_p` automatically); requires the account-level `provider_data_share` data-sharing opt-in (see [Model access](#model-access-and-approvals)) |
-| `openai.gpt-oss-120b`, `openai.gpt-oss-20b` | OpenAI open-weights |
-| `amazon.nova-2-lite` | Vision |
-| `meta.llama4-maverick` | Vision |
-| `mistral.mistral-large-3`, `mistral.devstral-2` | |
-| `deepseek.v3-2` | |
-| `moonshotai.kimi-k2.5`, `zai.glm-5` | |
-| `minimax.minimax-m2.5`, `nvidia.nemotron-3-super` | |
+| `claude-sonnet-5` | Provider default; cross-region inference profile `us.anthropic.claude-sonnet-5` |
+| `claude-opus-5.5` | Cross-region inference profile `us.anthropic.claude-opus-5-5` |
+| `claude-opus-4-8` | Cross-region inference profile `us.anthropic.claude-opus-4-8`; Anthropic cache billing |
+| `claude-haiku-4-5` | Provider small default; cross-region inference profile `us.anthropic.claude-haiku-4-5-20251001-v1:0` |
+| `claude-fable-5` | Frontier; sampling params pinned by Bedrock (Fabro drops `temperature`/`top_p` automatically); requires the account-level `provider_data_share` data-sharing opt-in (see [Model access](#model-access-and-approvals)); cross-region inference profile `us.anthropic.claude-fable-5` |
+| `nova-2-lite` | Vision; cross-region inference profile `global.amazon.nova-2-lite-v1:0` |
+| `llama-4-maverick` | Vision; cross-region inference profile `us.meta.llama4-maverick-17b-instruct-v1:0` |
+| `mistral-large-3` | Cross-region inference profile `mistral.mistral-large-3-675b-instruct` |
+| `devstral-2` | Cross-region inference profile `mistral.devstral-2-123b` |
+| `deepseek-v3.2` | Wire id `deepseek.v3.2` |
+| `kimi-k2.5` | Wire id `moonshotai.kimi-k2.5` |
+| `glm-5` | Wire id `zai.glm-5` |
+| `minimax-m2.5` | Wire id `minimax.minimax-m2.5` |
+| `nemotron-3-super` | Wire id `nvidia.nemotron-super-3-120b` |
 
 Any other Converse-capable Bedrock model can be added under `[llm.providers.bedrock.models."<model-id>"]` with the Bedrock model or inference-profile id as `api_model`.
 
@@ -98,7 +101,7 @@ Auth on this provider is Bedrock-API-key only (mantle SigV4 uses a different sig
 ```bash
 fabro model list --provider bedrock
 fabro model test --model us.anthropic.claude-sonnet-4-6
-fabro run workflow.fabro --model deepseek.v3-2
+fabro run workflow.fabro --model deepseek-v3.2
 ```
 
 ## Prompt caching

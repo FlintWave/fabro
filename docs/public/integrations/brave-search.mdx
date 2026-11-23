@@ -77,7 +77,7 @@ digraph Research {
 
 ## Troubleshooting
 
-**"BRAVE_SEARCH_API_KEY is not configured"**: Add the key with `fabro secret set BRAVE_SEARCH_API_KEY <key>`. Run `fabro doctor` to verify.
+**Web search disabled (no key configured)**: When `BRAVE_SEARCH_API_KEY` is absent (and no `VENICE_API_KEY` is present), `fabro doctor` reports web search as a warning and the `web_search` tool is omitted from the agent's tool set and system prompt. Add the key with `fabro secret set BRAVE_SEARCH_API_KEY <key>`, then run `fabro doctor` to verify.
 
 **"Brave Search API returned status 401"**: The API key is invalid or expired. Generate a new key from the [Brave Search API dashboard](https://brave.com/search/api/).
 

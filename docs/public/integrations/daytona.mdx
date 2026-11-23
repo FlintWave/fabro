@@ -64,8 +64,8 @@ team = "platform"
 
 <Note>
 Fabro also adds reserved labels to every managed Daytona sandbox:
-`sh.fabro.managed=true` and, when available, `sh.fabro.run_id=<run-id>`.
-These match Docker sandbox labels and are useful for filtering provider resources
+`petri.run=<run-id>`, `petri.lease=<lease>`, and `petri.workspace`.
+These match Petri's sandbox labels and are useful for filtering provider resources
 back to Fabro-managed runs. User-provided values for these reserved keys are
 overwritten.
 </Note>
@@ -136,7 +136,7 @@ If neither image source is configured, sandboxes are created from the `daytona-m
 
 ## Private repositories
 
-Fabro automatically clones the run's GitHub origin into the sandbox at `/home/daytona/workspace`. Public repositories work without extra configuration. Private repositories require GitHub access. In `token` mode, Fabro uses the stored token directly. In `app` mode, Fabro uses short-lived Installation Access Tokens scoped to the specific repository.
+Fabro automatically clones the run's GitHub origin into the sandbox at `/workspace`. Public repositories work without extra configuration. Private repositories require GitHub access. In `token` mode, Fabro uses the stored token directly. In `app` mode, Fabro uses short-lived Installation Access Tokens scoped to the specific repository.
 
 Set `[run.clone] enabled = false` when a workflow should start with an empty Daytona workspace instead of cloning the run origin:
 
@@ -183,7 +183,7 @@ To keep the sandbox alive after the run completes, pass `--preserve-sandbox` to 
 
 ## Sandbox lifecycle
 
-Each sandbox gets a unique timestamped name (e.g. `fabro-20260307-143022-a3f2`) and is created as ephemeral. By default, sandboxes are destroyed when the run finishes.
+Each sandbox gets a name like `petri-<run-id>-l<lease>` and is created as ephemeral. Runs use retain-always lifecycle behavior: when a run finishes, Fabro stops the sandbox rather than destroying it; sandboxes are removed when the run is deleted or pruned.
 
 ### Preservation
 
