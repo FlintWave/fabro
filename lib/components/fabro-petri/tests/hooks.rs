@@ -108,6 +108,8 @@ struct Harness {
     fail_run_diff:   bool,
     /// The `[run.checkpoint] protected_globs` exercised by the test.
     protected_globs: Vec<String>,
+    /// Cancellation token driving this run; tests may fire it mid-run.
+    cancel:          CancellationToken,
     _root:           tempfile::TempDir,
 }
 
@@ -137,6 +139,7 @@ impl Harness {
             publisher: None,
             fail_run_diff: false,
             protected_globs: Vec::new(),
+            cancel: CancellationToken::new(),
             _root: root,
         }
     }
@@ -212,7 +215,7 @@ impl Harness {
             provider,
             resources: EnvironmentResourcesSettings::default(),
             network: EnvironmentNetworkSettings::default(),
-            cancel: CancellationToken::new(),
+            cancel: self.cancel.clone(),
             controls: RunControls::new(),
             interviewer,
             observers,
@@ -2087,6 +2090,29 @@ async fn protected_bases_empty_after_run() {
         "  start -> write -> exit",
     );
     let _ = harness.run(&workflow, SETTINGS).await;
+    let hook = hooks::test_hook(&harness.run_id.to_string()).expect("hook");
+    assert!(hook.protected_bases_is_empty());
+}
+
+/// A cancelled mid-attempt leaves no base entry behind.
+#[tokio::test]
+async fn protected_bases_empty_after_cancelled_attempt() {
+    let mut harness = Harness::new().await;
+    let (origin, _head) = upstream(&harness.run_dir.with_file_name("upstream"), 1).await;
+    harness.source = Some(file_source(&origin, "main", None));
+    harness.protected_globs = vec!["README.md".to_string()];
+    let workflow = workflow(
+        r#"  write [shape=parallelogram, script="sleep 5"]"#,
+        "  start -> write -> exit",
+    );
+    let cancel = harness.cancel.clone();
+    let canceller = tokio::spawn(async move {
+        sleep(std::time::Duration::from_millis(200)).await;
+        cancel.cancel();
+    });
+    let outcome = harness.run(&workflow, SETTINGS).await;
+    let _ = canceller.await;
+    let _ = outcome;
     let hook = hooks::test_hook(&harness.run_id.to_string()).expect("hook");
     assert!(hook.protected_bases_is_empty());
 }
