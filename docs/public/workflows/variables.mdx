@@ -53,7 +53,7 @@ digraph Check {
 }
 ```
 
-Other attributes (`label`, `model`, `provider`, `condition`, and all edge attributes) do not render templates. If one of them contains `{{ … }}` or `{% … %}`, the syntax is treated as literal text and Fabro records a `detemplated_attribute` warning suggesting you move that value into a `prompt`, `goal`, or `model_stylesheet`.
+Other attributes (`label`, `model`, `provider`, `condition`, and all edge attributes) do not render templates. If one of them contains `{{ … }}` or `{% … %}`, the syntax is treated as literal text.
 
 Override individual inputs at run time with repeatable `-I` / `--input` flags:
 

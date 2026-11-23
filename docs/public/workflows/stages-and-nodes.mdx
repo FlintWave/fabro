@@ -116,8 +116,8 @@ When a node has no explicit `shape` or `type`, the presence of `script` makes it
 | `stdin_source` | Flat runtime context key to pass to the command's standard input. `context.NAME` first checks that exact key, then falls back to `NAME`. |
 
 For `stdin_source`, strings are passed unchanged. Other JSON values use compact
-JSON. Fabro does not add a newline. A missing source, or a value larger than
-30 MiB, fails before the command starts.
+JSON (serde_json `to_string`). Fabro does not add a newline. A missing source
+supplies no stdin and the command runs with `StdinMode::Null`.
 
 ### Human
 
@@ -198,7 +198,7 @@ keeps the results in input order. The source lookup is flat:
 `context.candidates` checks that exact key and then `candidates`; it does not
 traverse nested objects.
 
-Each item can contribute up to 64 KiB of serialized JSON to its branch prompt. Fabro stores larger items as content-addressed blobs and replaces the inline item with its size, a readable file path, and a 300-character preview. The preview remains inside the untrusted-data fence, and the branch agent can read the file for the full item.
+Fabro inlines the full item into the branch prompt as fenced data, with no per-item size bound.
 
 The template target must be an agent or prompt node, and nested `for_each` is
 rejected. An empty source array succeeds with `parallel.results=[]` and skips
@@ -253,4 +253,4 @@ These attributes can be set on any node type:
 | `linear` | 3 | 500ms fixed | Constant delay between attempts |
 | `patient` | 3 | 2s initial, 3x exponential | Slow ramp for unreliable services |
 
-If neither `retry_policy` nor `max_retries` is set, nodes default to 3 retries with standard backoff.
+If neither `retry_policy` nor `max_retries` is set (and no graph-level `default_max_retries` is either), nodes run once with no retries and standard backoff.

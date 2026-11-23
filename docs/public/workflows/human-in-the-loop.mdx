@@ -110,13 +110,13 @@ secret, not a live Quarry document.
 Fabro generates this question text from the target. A `label` on the gate is
 not used while `review_target=true`.
 
-The target object has three required fields:
+The target object has two required fields:
 
 | Field | Meaning |
 |---|---|
 | `label` | The link text. It must contain 1 to 200 characters and no control characters. |
 | `url` | An absolute HTTP or HTTPS URL. It must contain a host, must not contain URL credentials, and must be at most 2048 characters. |
-| `kind` | The resource type. The supported value is `document`. |
+| `kind` | Optional. The resource type; defaults to `document`. The supported value is `document`. |
 
 Fabro validates the target before it starts the interview. A missing or invalid
 target fails the gate deterministically. A gate without `review_target=true`
