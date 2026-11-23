@@ -45,7 +45,7 @@ No `.env` file is auto-loaded inside the container; bootstrap variables come fro
 
 Once the deploy is healthy, Railway exposes a `*.up.railway.app` URL (or your custom domain). Two things to grab:
 
-1. The dev token. On first boot, Fabro writes one to `/var/fabro/dev-token` and logs it. Find it in the Railway deploy logs or run `railway run cat /var/fabro/dev-token` from the Railway CLI.
+1. The dev token. On first boot, Fabro writes one to `/storage/server.dev-token` and logs it. Find it in the Railway deploy logs or run `railway run cat /storage/server.dev-token` from the Railway CLI.
 2. Point your local CLI at the server. Add the Railway URL to `~/.fabro/settings.toml`:
 
    ```toml title="~/.fabro/settings.toml"
