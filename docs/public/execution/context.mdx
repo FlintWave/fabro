@@ -294,7 +294,7 @@ After every assistant turn, Fabro estimates the total token usage of the system 
 
 ### Failure behavior
 
-Compaction failures are **non-fatal**. If the summarization LLM call fails, Fabro emits an `agent.compaction.failed` event and the session continues with the original uncompacted history. The next assistant turn will trigger another compaction attempt.
+Compaction failures are **non-fatal**. If the summarization LLM call fails, Fabro emits an `agent.compaction.failed` event (along with an `agent.error` event) and the session continues with the original uncompacted history. The failure is latched for the rest of the current prompt, so compaction is not retried on later assistant turns; the next user message (or a new prompt) arms another attempt.
 
 ### Events
 
