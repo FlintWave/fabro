@@ -90,10 +90,9 @@ The following sequence shows how Fabro decides whether to execute a tool call:
 
 When agents run inside Fabro workflows, the workflow engine manages tool approval. Workflow agents typically run with full auto-approval since the workflow itself defines the trust boundary -- the sandbox provider (local, Docker, or Daytona) controls what the agent can actually access.
 
-For CLI-backed workflow agents, each provider handles auto-approval differently:
-- Anthropic (Claude Code). Uses `--dangerously-skip-permissions` to bypass interactive prompts
-- OpenAI (Codex). Uses `--full-auto` mode
-- Gemini. Uses `--yolo` flag
+For API agents, the node's permission level (`read-only`, `read-write`, or `full`) governs tool auto-approval, with unapproved tools denied in non-interactive mode.
+
+For ACP agents, Fabro requires the `full` permission level and refuses to start when a restricted level is configured. Tool approval goes through the ACP `session/request_permission` request: when no `pre_tool_use` hook is configured Fabro answers `allow_always`, and when one is configured Fabro answers `allow_once` so the hook runs on every subsequent call. A blocking `pre_tool_use` hook can reject the request.
 
 ## Further reading
 
