@@ -65,6 +65,7 @@ The built-in catalog curates Converse-capable models, using cross-region inferen
 | `claude-opus-5.5` | Cross-region inference profile `us.anthropic.claude-opus-5-5` |
 | `claude-opus-4-8` | Cross-region inference profile `us.anthropic.claude-opus-4-8`; Anthropic cache billing |
 | `claude-haiku-4-5` | Provider small default; cross-region inference profile `us.anthropic.claude-haiku-4-5-20251001-v1:0` |
+| `anthropic.claude-sonnet-4-6` | Legacy key, alias `claude-sonnet-4-6`; cross-region inference profile `us.anthropic.claude-sonnet-4-6` |
 | `claude-fable-5` | Frontier; sampling params pinned by Bedrock (Fabro drops `temperature`/`top_p` automatically); requires the account-level `provider_data_share` data-sharing opt-in (see [Model access](#model-access-and-approvals)); cross-region inference profile `us.anthropic.claude-fable-5` |
 | `nova-2-lite` | Vision; cross-region inference profile `global.amazon.nova-2-lite-v1:0` |
 | `llama-4-maverick` | Vision; cross-region inference profile `us.meta.llama4-maverick-17b-instruct-v1:0` |
@@ -131,7 +132,7 @@ Bedrock-specific request fields pass through verbatim via `provider_options.bedr
 
 **`AccessDeniedException` / 403**: The IAM principal lacks `bedrock:InvokeModel*` for the model, or model access has not been granted in the Bedrock console for your Region (Claude needs the per-Region use-case approval; third-party models need `aws-marketplace:Subscribe`).
 
-**"Authentication failed: Please make sure your API Key is valid."**: A Bedrock API key was sent but rejected by the runtime. Common cause: a mantle-scoped key used against Converse: see the bearer-vs-SigV4 [warning above](#configure-credentials). Verify the key is valid for `bedrock-runtime` in this Region, or pin Converse to `aws_sigv4`.
+**"Authentication failed: Please make sure your API Key is valid."**: A Bedrock API key was sent but rejected by the runtime. Common cause: a mantle-scoped key used against Converse: see the bearer-vs-SigV4 [warning above](#configure-credentials). Verify the key is valid for `bedrock-runtime` in this Region, or keep both Bedrock secret names unset so Converse authenticates with SigV4 (`auth = { type = "aws" }`).
 
 **"data retention mode 'default' is not available for this model"**: Fable 5 / Mythos-class models require opting into data sharing first; see [Model access and approvals](#model-access-and-approvals).
 
