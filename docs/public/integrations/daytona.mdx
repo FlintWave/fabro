@@ -3,7 +3,7 @@ title: "Daytona"
 description: "Run Fabro workflows in sandboxed Daytona cloud environments"
 ---
 
-[Daytona](https://daytona.io) provides cloud-hosted sandbox VMs for Fabro workflows. Each run gets an ephemeral, isolated environment with its own filesystem, network, and compute resources — keeping your host machine clean and giving agents a reproducible workspace.
+[Daytona](https://daytona.io) provides cloud-hosted sandbox VMs for Fabro workflows. Each run gets an ephemeral, isolated environment with its own filesystem, network, and compute resources, keeping your host machine clean and giving agents a reproducible workspace.
 
 ## What the Daytona integration enables
 
@@ -13,7 +13,7 @@ description: "Run Fabro workflows in sandboxed Daytona cloud environments"
 | **Snapshots** | Pre-built environment images so each run starts with dependencies already installed |
 | **SSH access** | Connect to a running sandbox for live debugging |
 | **Network controls** | Restrict agent egress with block-all or CIDR-based allow lists |
-| **MCP sandbox transport** | Run [MCP servers](/agents/mcp#sandbox) inside the sandbox — e.g., Playwright for browser automation |
+| **MCP sandbox transport** | Run [MCP servers](/agents/mcp#sandbox) inside the sandbox (e.g., Playwright for browser automation) |
 
 ## Prerequisites
 
@@ -223,7 +223,7 @@ Daytona counts inactivity from the last sandbox interaction (a command, file ope
 
 ## Server defaults
 
-When running via `fabro server start`, the server config at `~/.fabro/settings.toml` can set default Daytona settings for all runs. Run config TOML values override server defaults. Labels are **merged** — run config labels win on key collisions. The `network` setting uses simple override (run config replaces the server default entirely).
+When running via `fabro server start`, the server config at `~/.fabro/settings.toml` can set default Daytona settings for all runs. Run config TOML values override server defaults. Labels are **merged**: run config labels win on key collisions. The `network` setting uses simple override (run config replaces the server default entirely).
 
 See [Server Configuration](/administration/server-configuration) for details.
 
@@ -241,7 +241,7 @@ Custom Daytona snapshot names (`sandbox-driver-<hex>`) are computed by the sandb
 
 ### "Timed out waiting for snapshot to become active"
 
-Snapshot creation took longer than the sandbox driver's build budget. This can happen with large Dockerfiles. Check the snapshot status in the Daytona dashboard — it may still be building. Subsequent runs will reuse the snapshot once it's active.
+Snapshot creation took longer than the sandbox driver's build budget. This can happen with large Dockerfiles. Check the snapshot status in the Daytona dashboard; it may still be building. Subsequent runs will reuse the snapshot once it's active.
 
 ### Git clone fails for private repositories
 
