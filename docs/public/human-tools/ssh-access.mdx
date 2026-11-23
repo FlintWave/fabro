@@ -6,7 +6,7 @@ description: "Connect to sandbox environments via SSH for direct inspection and 
 When a workflow runs in a [Daytona sandbox](/execution/environments#daytona), you can SSH into the sandbox to inspect files, run commands, and debug issues, all while the workflow is still executing.
 
 <Note>
-SSH access is only available with the Daytona sandbox provider. Local, Docker, and exe.dev sandboxes do not support SSH access.
+SSH credentials are Daytona-only. Docker runs get an equivalent local shell command through the same endpoint. Local and exe.dev sandboxes do not support SSH access.
 </Note>
 
 ## Connecting to a run's sandbox
@@ -36,10 +36,7 @@ Without `--preserve-sandbox`, the SSH session is terminated when the run ends an
 
 You can also set `lifecycle.auto_stop` in your environment to control how long an idle sandbox stays alive:
 
-```toml title="run.toml"
-[run.environment]
-id = "cloud"
-
+```toml title="server settings.toml"
 [environments.cloud]
 provider = "daytona"
 
@@ -52,7 +49,7 @@ auto_stop = "60m"
 
 Once connected, you have a full shell inside the sandbox VM:
 
-- Inspect the working directory. Agent file changes are at `/home/daytona/workspace`
+- Inspect the working directory. Agent file changes are at `/workspace`
 - Run commands. Execute tests, check logs, inspect process state
 - Edit files. Make manual fixes while the workflow is paused at a human gate
 - Debug failures. Reproduce and diagnose issues in the exact environment where they occurred
@@ -64,4 +61,4 @@ SSH credentials are temporary and expire after **60 minutes** by default. With `
 ## Limitations
 
 - SSH access is **Daytona-only**.
-- SSH access is currently available only from the **CLI**. The API server and web UI do not yet expose an SSH endpoint.
+- SSH access is currently available from the **CLI** and the underlying `POST /api/v1/runs/{id}/ssh` endpoint. The web UI does not expose an SSH endpoint.

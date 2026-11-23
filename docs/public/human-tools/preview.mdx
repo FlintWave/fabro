@@ -6,12 +6,12 @@ description: "Preview running applications in sandbox environments from your bro
 When an agent starts a web server or other network service inside a sandbox, you can generate a time-limited preview URL to access it from your browser, with no port forwarding or SSH tunnels required. This lets you visually inspect what the agent is building, test interactive features, and verify UI changes while the workflow is still running.
 
 <Note>
-A signed, token-authenticated preview URL that works from any browser is available only with the **Daytona** sandbox provider (`--signed`). Plain (unsigned) preview URLs, backed by a local port forward, are also available for other providers that support preview URLs, such as Docker. Local and exe.dev sandboxes may not support preview URLs.
+A signed, token-authenticated preview URL that works from any browser is available only with the **Daytona** sandbox provider (`--signed`). Plain (unsigned) preview URLs, backed by a local port forward, are also available for other providers that support preview URLs, such as Docker and Local. exe.dev sandboxes may not support preview URLs.
 </Note>
 
 ## How it works
 
-When you request a preview, Fabro generates a time-limited, token-authenticated URL that proxies traffic to the specified port on the sandbox. The URL is accessible from any browser without additional credentials: the signed token in the URL handles authentication.
+When you request a signed preview (`--signed`), Fabro generates a time-limited, token-authenticated URL that proxies traffic to the specified port on the sandbox. The URL is accessible from any browser without additional credentials: the signed token in the URL handles authentication. Plain (unsigned) previews, used by default from the CLI and the web UI, return a direct URL and ignore the TTL.
 
 1. An agent starts a service on a port inside the sandbox (e.g. a dev server on port 3000)
 2. You request a preview URL for that port, via the web UI button or the API
@@ -32,7 +32,7 @@ See [`fabro sandbox preview`](/reference/cli#fabro-sandbox-preview) for the full
 
 ## Using preview from the web UI
 
-When viewing a run with an active sandbox, the run detail page shows a **Preview** button in the toolbar. Clicking it generates a preview URL for port 3000 with a 1-hour TTL and opens it in a new browser tab.
+When viewing a run with an active sandbox, the run detail page shows a **Preview** button in the toolbar. Clicking it generates an (unsigned) preview URL for port 3000 and opens it in a new browser tab.
 
 ## Using preview from the API
 
