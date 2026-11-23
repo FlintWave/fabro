@@ -50,8 +50,8 @@ Sub-agent failures do not automatically fail the parent stage. The parent receiv
 
 Common cases:
 
-- **Panics or errors** -- returned as a failed `wait` result
-- **`spawn_agent` fails** -- returned immediately as a tool result
+- Panics or errors. Returned as a failed `wait` result
+- `spawn_agent` fails. Returned immediately as a tool result
 
 ## Event forwarding
 
