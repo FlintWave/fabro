@@ -309,7 +309,7 @@ tool_timeout = "2m"
 
 The sandbox transport requires a sandbox provider that supports preview URLs (Docker, host, and Daytona do). During session initialization, Fabro:
 
-1. Launches the server inside the sandbox with `setsid bash -c` when setsid is available, otherwise with `set -m; bash -c`, fully detaching the process while reusing the provider-selected Bash
+1. Launches the server inside the sandbox with `setsid bash -c` when setsid is available, otherwise with `set -m; bash -c`, fully detaching the process while reusing Bash
 2. Polls the routed preview URL until the `startup_timeout` deadline (default 10s, configurable) elapses
 3. Obtains an authenticated preview URL from the sandbox provider
 4. Connects to the server over HTTP using the preview URL

@@ -168,7 +168,7 @@ These files are written for every agent and prompt node execution, including ret
 
 ## File tracking
 
-Fabro records which files each stage touches. When an agent calls `write_file` or `edit_file`, Fabro tracks the file path; ACP agents do not report tracked native writes, so their `files_touched` list is empty.
+Fabro records which files each stage touches. When an agent calls `write_file`, `edit_file`, or `apply_patch`, Fabro tracks the affected paths; ACP agents do not report tracked native writes, so `files_touched` is omitted for that stage.
 
 The tracked paths are stored as `files_touched` on the stage outcome:
 
@@ -189,7 +189,7 @@ The tracked paths are stored as `files_touched` on the stage outcome:
 
 ### How tracking works
 
-For the **API backend**, Fabro subscribes to agent session events. When a `ToolCallStarted` event fires for `write_file` or `edit_file`, Fabro records the `file_path` argument as pending. When the corresponding `ToolCallCompleted` arrives without an error, the path is confirmed as touched. Failed tool calls are discarded.
+For the **API backend**, Fabro subscribes to agent session events. When a `ToolCallStarted` event fires for `write_file`, `edit_file`, or `apply_patch`, Fabro records the affected path (or paths, for `apply_patch`) as pending. When the corresponding `ToolCallCompleted` arrives without an error, the path is confirmed as touched. Failed tool calls are discarded.
 
 For the **ACP backend**, Fabro does not track native file writes; the agent reports none, so `files_touched` is omitted for that stage.
 
@@ -279,7 +279,7 @@ include = [
 
 Patterns are rooted at the sandbox working directory. `*` and `?` stay within one path segment, while `**` crosses directories. See [`[run.artifacts]`](/execution/run-configuration#runartifacts) for the complete matching contract.
 
-Fabro prunes dependency, cache, and build directories including `.git`, `node_modules`, `target`, `.venv`, `.cache`, and `dist`.
+Fabro prunes dependency, cache, and build directories including `.git`, `node_modules`, `.pnpm-store`, `.npm`, `target`, `.next`, `__pycache__`, `.venv`, `venv`, `.cache`, `.tox`, and `.pytest_cache`.
 
 ### Browse and download captures
 
