@@ -10,7 +10,7 @@ Fabro can be used as a Rust SDK with two primary entry points:
 
 Both can be used independently of Fabro's workflow engine.
 
-## Agent (`pebble-coding-agent` over `fabro-sandbox`)
+## Agent (`pebble-coding-agent` over `SandboxEnvironment`)
 
 Fabro does not ship its own agent loop. Its agent stages run pebble's `CodingAgent`, and pebble's `Environment` trait is what the agent's tools act through: the local filesystem, a Docker container, or a cloud sandbox. Fabro adapts a sandbox-driver `Sandbox` to that trait with `pebble_coding_agent::sandbox_driver::SandboxEnvironment`. The agent loop streams model responses, executes tool calls (`shell`, `read_file`, `write_file`, `edit_file`, `apply_patch`, `glob`, `grep`, `web_fetch`, `web_search`, subagents), feeds results back, and repeats until the model answers or a limit is hit.
 
@@ -172,7 +172,10 @@ and walk operations go through pebble's `Environment` trait.
 fields (seeded files, the result every command returns, the platform) and
 hands out the sandbox with `.sandbox()` (or its driver handle with
 `.handle()`). Afterwards it reads back what the code did:
-`captured_commands()`, `written_files()`, `deleted_files()`, and so on.
+`captured_command()` (the last command's Bash source), `captured_env_vars()`,
+`written_files()`, plus the full command list via
+`driver().scripted_exec().commands()` and deletions via
+`driver().memory_fs().deletes()`.
 
 ### Provider profiles
 
@@ -324,7 +327,7 @@ let overlay = load_llm_overlay(None)?;
 let catalog = fabro_llm::build_catalog(&overlay, &|name| std::env::var(name).ok())?;
 ```
 
-The `fabro_llm::catalog` module reads Fabro policy from the catalog: `enabled_providers`, `models`, `model_on_provider`, `default_model`, `probe_model`, `small_default_for_ready`, and `agent_profile`. Disabled providers and models are invisible to every query. `fabro_llm::selection` chooses a provider and model before a request exists, the way run creation and validation do: a known selector resolves to its canonical offering, `provider/model` pins the provider, and an unknown selector on a passthrough provider passes through verbatim.
+The `fabro_llm::catalog` module layers Fabro policy on top of the lithos catalog. It exposes `reasons_by_default` and `agent_profile`, while the lithos `Catalog` and `CatalogProvider` expose `enabled_providers`, `models`, `default_model`, `probe_offering`, and `small_default_for`. Disabled providers and models are invisible to every query. `fabro_llm::selection` chooses a provider and model before a request exists, the way run creation and validation do: a known selector resolves to its canonical offering, `provider/model` pins the provider, and an unknown selector on a passthrough provider passes through verbatim.
 
 ### Client
 
@@ -416,7 +419,7 @@ Middleware is the lithos `Middleware` trait: `handle(&self, call: Call, next: Ne
 
 Every fallible operation returns `Result<T, fabro_llm::Error>`, the lithos error. `error.kind()` is an `ErrorKind` such as `Authentication`, `RateLimit`, `Server`, `ContextLength`, `ContentFilter`, `Timeout`, `StreamDecode`, or `Cancelled`. `error.data()` is the `ErrorData` snapshot Fabro stores in run events; it reads like `Error`, prints its message, and implements `std::error::Error`.
 
-Both `Error` and `ErrorData` answer the policy questions directly; only the loop-detection signature is Fabro's:
+Both `Error` and `ErrorData` answer the policy questions directly:
 
 | Function | Description |
 |---|---|
