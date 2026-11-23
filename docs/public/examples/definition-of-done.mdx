@@ -912,8 +912,7 @@ The single-model variant runs this loop with one model. The multi-model variant 
 
 ### `goal_gate` on fix nodes
 
-Fix nodes have `goal_gate=true`, which marks them as critical quality checkpoints. Each goal-gated node's `success_like` outcome (succeeded or partially succeeded) is re-evaluated by an implicit goal check placed in front of exit, so the run only completes if every gated node succeeded. Because every edge into exit is rerouted through that check, a gate can't be skipped by routing around it: if triage sends the run straight to exit, the fix node's gate — never having fired — defaults to unsatisfied and the run is sent back to `retry_target="triage"`. The check rides on the node's outcome, not on whether files changed.
-
+Fix nodes have `goal_gate=true`, which marks them as critical quality checkpoints. Each goal-gated node's `success_like` outcome (succeeded or partially succeeded) is re-evaluated by an implicit goal check placed in front of exit, so the run only completes if every gated node succeeded. Because every edge into exit is rerouted through that check, a gate can't be skipped by routing around it: if triage sends the run straight to exit, the fix node's gate (never having fired) defaults to unsatisfied and the run is sent back to `retry_target="triage"`. The check rides on the node's outcome, not on whether files changed.
 ### Human gate as a safety valve
 
 Both variants end with a human gate. Even after automated verification, a human can review the results and push for another round. This is especially useful when the automated audit might miss subtleties that a human reviewer would catch.
