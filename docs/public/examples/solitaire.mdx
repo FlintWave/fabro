@@ -5,7 +5,7 @@ description: "Build a complete application from a spec using phased implementati
 
 A build-from-scratch workflow takes a high-level goal, expands it into a spec, then implements the application in phases. Each phase is followed by an independent verification node and a conditional gate that either advances or retries. A final review with `goal_gate=true` ensures the result meets the spec before the workflow can succeed.
 
-This pattern is useful when you want an agent to build something non-trivial from zero: a CLI tool, a game, or a library where the implementation naturally decomposes into layers that build on each other.
+This pattern is useful when you want an agent to build something non-trivial from zero (a CLI tool, a game, or a library) where the implementation naturally decomposes into layers that build on each other.
 
 ## The workflow
 
