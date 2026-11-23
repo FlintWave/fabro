@@ -340,12 +340,7 @@ pub fn budget_seed_from_projection(projection: &RunProjection) -> u64 {
         if stage.completion.is_none() {
             continue;
         }
-        let micros = if stage.attempt_cost_usd_micros > 0 {
-            stage.attempt_cost_usd_micros
-        } else {
-            stage.usage.cost.as_ref().map_or(0, |cost| cost.usd_micros)
-        };
-        total = total.saturating_add(micros);
+        total = total.saturating_add(stage.attempt_cost_usd_micros);
     }
     total
 }
