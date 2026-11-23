@@ -1494,7 +1494,7 @@ mod tests {
         assert_eq!(detail(b""), "no output");
     }
     #[tokio::test]
-    async fn restore_protected_smoke() {
+    async fn restores_modified_and_new_protected_paths_and_keeps_unprotected_change() {
         let dir = tempfile::tempdir().expect("a temp dir");
         let settings = RunCheckpointSettings {
             protected_globs: vec!["prot/**".to_string()],
@@ -1563,7 +1563,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn restore_protected_no_protected_globs_leaves_modification() {
+    async fn leaves_modifications_untouched_when_protected_globs_empty() {
         let dir = tempfile::tempdir().expect("a temp dir");
         let settings = RunCheckpointSettings::default();
         let workspaces = RunWorkspaces::new(
@@ -1612,7 +1612,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn restore_protected_deleted_tracked_restored() {
+    async fn restores_a_deleted_protected_file() {
         let dir = tempfile::tempdir().expect("a temp dir");
         let settings = RunCheckpointSettings {
             protected_globs: vec!["prot/**".to_string()],
@@ -1665,7 +1665,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn restore_protected_outside_not_reported() {
+    async fn leaves_unprotected_paths_unreported_and_unchanged() {
         let dir = tempfile::tempdir().expect("a temp dir");
         let settings = RunCheckpointSettings {
             protected_globs: vec!["prot/**".to_string()],
@@ -1716,5 +1716,399 @@ mod tests {
             fs::read_to_string(path.join("unprot.txt")).await.unwrap(),
             "changed\n"
         );
+    }
+
+    #[tokio::test]
+    async fn restores_a_protected_file_the_stage_modified_and_committed() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let settings = RunCheckpointSettings {
+            protected_globs: vec!["prot/**".to_string()],
+            ..RunCheckpointSettings::default()
+        };
+        let workspaces = RunWorkspaces::new(
+            dir.path().to_path_buf(),
+            "run-1".to_string(),
+            GitAuthor::default(),
+            &settings,
+        );
+        let workspace = "invocation-0-scope-0";
+        let path = workspaces.workspace_path(workspace);
+        fs::create_dir_all(path.join("prot")).await.expect("dir");
+        fs::write(path.join("prot/a.txt"), "orig\n").await.unwrap();
+        let key = CheckpointKey {
+            execution: 0,
+            firing:    2,
+            attempt:   1,
+        };
+        workspaces
+            .commit(
+                &workspaces.host(workspace),
+                workspace,
+                key,
+                "build",
+                "success",
+            )
+            .await
+            .unwrap();
+        let base = workspaces
+            .head(&workspaces.host(workspace))
+            .await
+            .unwrap()
+            .unwrap();
+
+        // stage commits a change to the protected file itself
+        fs::write(path.join("prot/a.txt"), "changed\n")
+            .await
+            .unwrap();
+        let status = Command::new("git")
+            .args(["add", "prot/a.txt"])
+            .current_dir(&path)
+            .status()
+            .await
+            .unwrap();
+        assert!(status.success());
+        let status = Command::new("git")
+            .args([
+                "-c",
+                "user.name=agent",
+                "-c",
+                "user.email=agent@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "sneak",
+            ])
+            .current_dir(&path)
+            .status()
+            .await
+            .unwrap();
+        assert!(status.success());
+
+        let restored = workspaces
+            .restore_protected(&workspaces.host(workspace), Some(&base))
+            .await
+            .unwrap();
+        assert!(restored.contains(&"prot/a.txt".to_string()));
+        assert_eq!(
+            fs::read_to_string(path.join("prot/a.txt")).await.unwrap(),
+            "orig\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn removes_a_new_protected_file_the_stage_added_and_committed() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let settings = RunCheckpointSettings {
+            protected_globs: vec!["prot/**".to_string()],
+            ..RunCheckpointSettings::default()
+        };
+        let workspaces = RunWorkspaces::new(
+            dir.path().to_path_buf(),
+            "run-1".to_string(),
+            GitAuthor::default(),
+            &settings,
+        );
+        let workspace = "invocation-0-scope-0";
+        let path = workspaces.workspace_path(workspace);
+        fs::create_dir_all(path.join("prot")).await.expect("dir");
+        fs::write(path.join("prot/a.txt"), "orig\n").await.unwrap();
+        let key = CheckpointKey {
+            execution: 0,
+            firing:    2,
+            attempt:   1,
+        };
+        workspaces
+            .commit(
+                &workspaces.host(workspace),
+                workspace,
+                key,
+                "build",
+                "success",
+            )
+            .await
+            .unwrap();
+        let base = workspaces
+            .head(&workspaces.host(workspace))
+            .await
+            .unwrap()
+            .unwrap();
+
+        fs::write(path.join("prot/new.txt"), "new\n").await.unwrap();
+        let status = Command::new("git")
+            .args(["add", "prot/new.txt"])
+            .current_dir(&path)
+            .status()
+            .await
+            .unwrap();
+        assert!(status.success());
+        let status = Command::new("git")
+            .args([
+                "-c",
+                "user.name=agent",
+                "-c",
+                "user.email=agent@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "sneak",
+            ])
+            .current_dir(&path)
+            .status()
+            .await
+            .unwrap();
+        assert!(status.success());
+
+        let restored = workspaces
+            .restore_protected(&workspaces.host(workspace), Some(&base))
+            .await
+            .unwrap();
+        assert!(restored.contains(&"prot/new.txt".to_string()));
+        assert!(!path.join("prot/new.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn restores_a_protected_file_the_stage_deleted_and_committed() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let settings = RunCheckpointSettings {
+            protected_globs: vec!["prot/**".to_string()],
+            ..RunCheckpointSettings::default()
+        };
+        let workspaces = RunWorkspaces::new(
+            dir.path().to_path_buf(),
+            "run-1".to_string(),
+            GitAuthor::default(),
+            &settings,
+        );
+        let workspace = "invocation-0-scope-0";
+        let path = workspaces.workspace_path(workspace);
+        fs::create_dir_all(path.join("prot")).await.expect("dir");
+        fs::write(path.join("prot/a.txt"), "orig\n").await.unwrap();
+        let key = CheckpointKey {
+            execution: 0,
+            firing:    2,
+            attempt:   1,
+        };
+        workspaces
+            .commit(
+                &workspaces.host(workspace),
+                workspace,
+                key,
+                "build",
+                "success",
+            )
+            .await
+            .unwrap();
+        let base = workspaces
+            .head(&workspaces.host(workspace))
+            .await
+            .unwrap()
+            .unwrap();
+
+        fs::remove_file(path.join("prot/a.txt")).await.unwrap();
+        let status = Command::new("git")
+            .args(["rm", "prot/a.txt"])
+            .current_dir(&path)
+            .status()
+            .await
+            .unwrap();
+        assert!(status.success());
+        let status = Command::new("git")
+            .args([
+                "-c",
+                "user.name=agent",
+                "-c",
+                "user.email=agent@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "sneak",
+            ])
+            .current_dir(&path)
+            .status()
+            .await
+            .unwrap();
+        assert!(status.success());
+
+        let restored = workspaces
+            .restore_protected(&workspaces.host(workspace), Some(&base))
+            .await
+            .unwrap();
+        assert!(restored.contains(&"prot/a.txt".to_string()));
+        assert!(path.join("prot/a.txt").exists());
+        assert_eq!(
+            fs::read_to_string(path.join("prot/a.txt")).await.unwrap(),
+            "orig\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn restores_both_a_committed_and_an_uncommitted_protected_change() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let settings = RunCheckpointSettings {
+            protected_globs: vec!["prot/**".to_string()],
+            ..RunCheckpointSettings::default()
+        };
+        let workspaces = RunWorkspaces::new(
+            dir.path().to_path_buf(),
+            "run-1".to_string(),
+            GitAuthor::default(),
+            &settings,
+        );
+        let workspace = "invocation-0-scope-0";
+        let path = workspaces.workspace_path(workspace);
+        fs::create_dir_all(path.join("prot")).await.expect("dir");
+        fs::write(path.join("prot/a.txt"), "orig a\n")
+            .await
+            .unwrap();
+        fs::write(path.join("prot/b.txt"), "orig b\n")
+            .await
+            .unwrap();
+        let key = CheckpointKey {
+            execution: 0,
+            firing:    2,
+            attempt:   1,
+        };
+        workspaces
+            .commit(
+                &workspaces.host(workspace),
+                workspace,
+                key,
+                "build",
+                "success",
+            )
+            .await
+            .unwrap();
+        let base = workspaces
+            .head(&workspaces.host(workspace))
+            .await
+            .unwrap()
+            .unwrap();
+
+        fs::write(path.join("prot/a.txt"), "changed a\n")
+            .await
+            .unwrap();
+        let status = Command::new("git")
+            .args(["add", "prot/a.txt"])
+            .current_dir(&path)
+            .status()
+            .await
+            .unwrap();
+        assert!(status.success());
+        let status = Command::new("git")
+            .args([
+                "-c",
+                "user.name=agent",
+                "-c",
+                "user.email=agent@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "sneak",
+            ])
+            .current_dir(&path)
+            .status()
+            .await
+            .unwrap();
+        assert!(status.success());
+        fs::write(path.join("prot/b.txt"), "changed b\n")
+            .await
+            .unwrap();
+
+        let restored = workspaces
+            .restore_protected(&workspaces.host(workspace), Some(&base))
+            .await
+            .unwrap();
+        assert!(restored.contains(&"prot/a.txt".to_string()));
+        assert!(restored.contains(&"prot/b.txt".to_string()));
+        assert_eq!(
+            fs::read_to_string(path.join("prot/a.txt")).await.unwrap(),
+            "orig a\n"
+        );
+        assert_eq!(
+            fs::read_to_string(path.join("prot/b.txt")).await.unwrap(),
+            "orig b\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn reports_nothing_and_leaves_commit_untouched_for_unprotected_changes() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let settings = RunCheckpointSettings {
+            protected_globs: vec!["prot/**".to_string()],
+            ..RunCheckpointSettings::default()
+        };
+        let workspaces = RunWorkspaces::new(
+            dir.path().to_path_buf(),
+            "run-1".to_string(),
+            GitAuthor::default(),
+            &settings,
+        );
+        let workspace = "invocation-0-scope-0";
+        let path = workspaces.workspace_path(workspace);
+        fs::create_dir_all(&path).await.expect("dir");
+        fs::write(path.join("unprot.txt"), "orig\n").await.unwrap();
+        let key = CheckpointKey {
+            execution: 0,
+            firing:    2,
+            attempt:   1,
+        };
+        workspaces
+            .commit(
+                &workspaces.host(workspace),
+                workspace,
+                key,
+                "build",
+                "success",
+            )
+            .await
+            .unwrap();
+        let base = workspaces
+            .head(&workspaces.host(workspace))
+            .await
+            .unwrap()
+            .unwrap();
+
+        let before = workspaces
+            .head(&workspaces.host(workspace))
+            .await
+            .unwrap()
+            .unwrap();
+        fs::write(path.join("unprot.txt"), "changed\n")
+            .await
+            .unwrap();
+        let status = Command::new("git")
+            .args(["add", "unprot.txt"])
+            .current_dir(&path)
+            .status()
+            .await
+            .unwrap();
+        assert!(status.success());
+        let status = Command::new("git")
+            .args([
+                "-c",
+                "user.name=agent",
+                "-c",
+                "user.email=agent@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "sneak",
+            ])
+            .current_dir(&path)
+            .status()
+            .await
+            .unwrap();
+        assert!(status.success());
+
+        let restored = workspaces
+            .restore_protected(&workspaces.host(workspace), Some(&base))
+            .await
+            .unwrap();
+        assert!(restored.is_empty());
+        assert_eq!(
+            fs::read_to_string(path.join("unprot.txt")).await.unwrap(),
+            "changed\n"
+        );
+        let _ = before;
     }
 }

@@ -469,8 +469,10 @@ pub struct FabroHooks {
     /// The checkpoint failure that ended the run, when one did.
     failure:            Mutex<Option<String>>,
     publisher:          Option<Arc<dyn RunPublisher>>,
-    /// Base commit per checkpoint key for protected-path comparison.
-    protected_bases:    Mutex<HashMap<CheckpointKey, Option<String>>>,
+    /// Base commit per checkpoint key for protected-path comparison, or the
+    /// error reading it, so a stage that commits a protected change is
+    /// never let through on a failed lookup.
+    protected_bases:    Mutex<HashMap<CheckpointKey, Result<Option<String>, String>>>,
     /// Whether the run continues from its records: a sandbox workspace is
     /// then brought to its snapshot when its scope is first acquired.
     resumed:            bool,
@@ -1522,7 +1524,6 @@ impl FabroHooks {
         original_output: serde_json::Value,
         original_context_updates: std::collections::BTreeMap<smol_str::SmolStr, serde_json::Value>,
         message: String,
-        paths: &[String],
     ) {
         let new_status = Status::Failure(
             FailureInfo::new(message.clone()).with_class(PROTECTED_PATH_VIOLATION_CLASS),
@@ -1546,7 +1547,6 @@ impl FabroHooks {
         );
         prepared.adjustment.context_updates = Some(context_updates);
         *effective = new_status;
-        let _ = paths;
     }
 
     /// Hold at a test gate when one is set for this point and node.
@@ -1681,8 +1681,13 @@ impl ExecutionHooks for FabroHooks {
         };
         let scope = request.view.scope;
         let base = match self.site_of(context, scope).await {
-            Ok(Some((_, site))) => self.workspaces.head(&site).await.ok().flatten(),
-            _ => None,
+            Ok(Some((_, site))) => self
+                .workspaces
+                .head(&site)
+                .await
+                .map_err(|error| collect_chain(&error).join(": ")),
+            Ok(None) => Ok(None),
+            Err(error) => Err(collect_chain(&error).join(": ")),
         };
         sync::lock(&self.protected_bases).insert(key, base);
         self.inner.before_attempt(context, request).await
@@ -1722,7 +1727,12 @@ impl ExecutionHooks for FabroHooks {
                 }
             };
             if let Some(site) = site {
-                let base = sync::lock(&self.protected_bases).remove(&key).flatten();
+                let base = sync::lock(&self.protected_bases).remove(&key);
+                if let Some(Err(message)) = &base {
+                    self.fail_run_checkpoint(&node, key, message.clone(), &mut prepared);
+                    return Ok(prepared);
+                }
+                let base = base.unwrap_or(Ok(None)).unwrap_or(None);
                 match self
                     .workspaces
                     .restore_protected(&site, base.as_deref())
@@ -1738,7 +1748,6 @@ impl ExecutionHooks for FabroHooks {
                                     original_outcome.output.clone(),
                                     original_outcome.context_updates.clone(),
                                     message,
-                                    &paths,
                                 );
                             }
                             Status::Failure(_) => {
@@ -1768,20 +1777,7 @@ impl ExecutionHooks for FabroHooks {
             Ok(None) => {}
             Err(error) => {
                 let message = error.render();
-                warn!(
-                    run_id = %self.run_id,
-                    node,
-                    execution = key.execution,
-                    firing = key.firing,
-                    attempt = key.attempt,
-                    error = %message,
-                    "checkpoint failed; the run ends"
-                );
-                self.fail_run(&message);
-                prepared.adjustment.status = Some(Status::Failure(
-                    FailureInfo::new(message.clone()).with_class(CHECKPOINT_FAILED_CLASS),
-                ));
-                prepared.adjustment.reason = Some(message);
+                self.fail_run_checkpoint(&node, key, message, &mut prepared);
             }
         }
         Ok(prepared)
