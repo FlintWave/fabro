@@ -81,14 +81,15 @@ Separate multiple classes with spaces: `class="coding critical"`.
 
 ## Properties
 
-Stylesheets support four properties:
+Stylesheets support five properties:
 
 | Property | Description |
 |---|---|
 | `model` | Model ID or alias (e.g. `claude-sonnet-4-5`, `opus`, `gemini-pro`) |
 | `provider` | Provider name (optional, auto-inferred from the model catalog when omitted) |
-| `reasoning_effort` | `low`, `medium`, or `high` |
-| `backend` | `api` (default), `cli`, or `acp` |
+| `reasoning_effort` | `minimal`, `low`, `medium`, `high`, `xhigh`, or `max` |
+| `speed` | Output speed mode; `fast` enables Anthropic's fast mode (up to 2.5x faster output at higher cost) |
+| `backend` | `api` (default) or `acp` |
 
 ## Why route models?
 
