@@ -691,6 +691,7 @@ impl RunWorkspaces {
         // cover committed, staged and unstaged changes.
         let mut diff_args: Vec<String> = vec![
             "diff".to_string(),
+            "--no-renames".to_string(),
             "--name-only".to_string(),
             "-z".to_string(),
             base.to_string(),
@@ -944,6 +945,14 @@ impl RunWorkspaces {
     pub async fn head(&self, site: &Site) -> Result<Option<String>, CheckpointError> {
         self.git_status(site, "rev-parse", &["rev-parse", "-q", "--verify", "HEAD"])
             .await
+    }
+
+    /// Whether this run configured any protected globs. When it has none,
+    /// protected-path handling must take no effect, including a failed
+    /// lookup of the recorded base commit.
+    #[must_use]
+    pub fn protected_globs_is_empty(&self) -> bool {
+        self.protected_globs.is_empty()
     }
 
     async fn is_clean(&self, site: &Site) -> Result<bool, CheckpointError> {
@@ -2068,11 +2077,6 @@ mod tests {
             .unwrap()
             .unwrap();
 
-        let before = workspaces
-            .head(&workspaces.host(workspace))
-            .await
-            .unwrap()
-            .unwrap();
         fs::write(path.join("unprot.txt"), "changed\n")
             .await
             .unwrap();
@@ -2100,6 +2104,12 @@ mod tests {
             .unwrap();
         assert!(status.success());
 
+        let stage_commit = workspaces
+            .head(&workspaces.host(workspace))
+            .await
+            .unwrap()
+            .unwrap();
+
         let restored = workspaces
             .restore_protected(&workspaces.host(workspace), Some(&base))
             .await
@@ -2109,6 +2119,11 @@ mod tests {
             fs::read_to_string(path.join("unprot.txt")).await.unwrap(),
             "changed\n"
         );
-        let _ = before;
+        let head_after = workspaces
+            .head(&workspaces.host(workspace))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(head_after, stage_commit);
     }
 }

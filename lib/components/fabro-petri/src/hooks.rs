@@ -1716,7 +1716,7 @@ impl ExecutionHooks for FabroHooks {
         // Restore any protected paths the stage touched before committing.
         // Only relevant when checkpointing is enabled, since there is no
         // checkpoint commit otherwise.
-        if self.checkpoint_enabled {
+        if self.checkpoint_enabled && !self.workspaces.protected_globs_is_empty() {
             let site = match self.site_of(context, scope).await {
                 Ok(Some((_, site))) => Some(site),
                 Ok(None) => None,
