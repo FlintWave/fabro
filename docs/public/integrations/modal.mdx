@@ -74,10 +74,6 @@ Modal does not use a bearer API key for these endpoints. Fabro sends the vault v
 
 There is no built-in Modal model row. Modal's Shared Endpoint listing returns hostnames scoped to the caller's proxy token, so Fabro treats those hostnames as the model IDs (`modal/<endpoint-hostname>`). To use a built-in-style slug instead, add an operator row under `[llm.providers.modal.models.*]` in your own catalog overlay with Modal's exact endpoint model string as `api_model`.
 
-```bash
-fabro model list --provider modal
-```
-
 ## Use Kimi K3
 
 `fabro model list --provider modal` shows the endpoint hostnames your proxy token can reach. Select one as `modal/<endpoint-hostname>`, or the slug from an operator-defined row, when testing or running workflows:

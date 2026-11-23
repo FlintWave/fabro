@@ -59,7 +59,7 @@ See the [`web_search` tool reference](/agents/tools#web_search) for parameters a
 
 ## Troubleshooting
 
-**"VENICE_API_KEY is not configured"**. Add the key with `fabro secret set VENICE_API_KEY <key>` or `fabro provider login --provider venice`. Run `fabro doctor` to verify.
+**secret `VENICE_API_KEY` for provider `venice` is unavailable**. Add the key with `fabro secret set VENICE_API_KEY <key>` or `fabro provider login --provider venice`. Run `fabro doctor` to verify.
 
 **"Venice Search API returned status 401"**. The API key is invalid or expired. Create a new key at [venice.ai](https://venice.ai).
 

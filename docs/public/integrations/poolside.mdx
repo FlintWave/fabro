@@ -121,7 +121,7 @@ Fabro does not include promotional `:free` OpenRouter variants in the built-in c
 
 ## Troubleshooting
 
-**"No API key configured"**. Store `POOLSIDE_API_KEY` on the target server with `fabro provider login --provider poolside`. The server runtime resolves the key from its vault, not from process env.
+**credentials are not configured for provider `poolside`**. Store `POOLSIDE_API_KEY` on the target server with `fabro provider login --provider poolside`. The server runtime resolves the key from its vault, not from process env.
 
 **Unknown model**. Direct Poolside routes use `laguna-s-2.1` and `laguna-xs-2.1`. OpenRouter routes include the `poolside/` prefix.
 
