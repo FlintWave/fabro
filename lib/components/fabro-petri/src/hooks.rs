@@ -1994,11 +1994,11 @@ mod tests {
 
     use fabro_store::{ArtifactStore, StoredPlatformRecord};
     use object_store::memory::InMemory;
+    use tokio::fs;
+    use tokio::process::Command;
     use tokio::sync::Barrier;
 
     use super::*;
-    use tokio::process::Command;
-    use tokio::fs;
     use crate::artifacts::StoreArtifactWriter;
     use crate::test_support::MemoryPlatformRecords;
 
@@ -2480,7 +2480,11 @@ mod tests {
         assert!(selected.iter().all(|(path, _)| path != "huge.bin"));
     }
 
-    #[allow(clippy::absolute_paths, clippy::field_reassign_with_default, reason = "test helper")]
+    #[allow(
+        clippy::absolute_paths,
+        clippy::field_reassign_with_default,
+        reason = "test helper"
+    )]
     fn protected_hooks(
         root: &std::path::Path,
         run_id: fabro_types::RunId,
@@ -2594,7 +2598,9 @@ mod tests {
             .stdout;
         let recorded = String::from_utf8(recorded).unwrap().trim().to_string();
         // move HEAD
-        fs::write(path.join("README.md"), "changed\n").await.unwrap();
+        fs::write(path.join("README.md"), "changed\n")
+            .await
+            .unwrap();
         for args in [vec!["add", "."], vec![
             "-c",
             "user.name=t",
