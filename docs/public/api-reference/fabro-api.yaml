@@ -15857,7 +15857,7 @@ components:
         - git
         - execution
         - checkpoint
-        - budget
+        - limits
         - clone
         - run_branch
         - environment
@@ -15892,8 +15892,8 @@ components:
           $ref: "#/components/schemas/RunExecutionSettings"
         checkpoint:
           $ref: "#/components/schemas/RunCheckpointSettings"
-        budget:
-          $ref: "#/components/schemas/RunBudgetSettings"
+        limits:
+          $ref: "#/components/schemas/RunLimitsSettings"
         clone:
           $ref: "#/components/schemas/RunCloneSettings"
         run_branch:
@@ -16073,11 +16073,11 @@ components:
             disables repository hooks on every git command it runs. Does not
             affect Fabro `[[run.hooks]]`. Defaults to false.
 
-    RunBudgetSettings:
+    RunLimitsSettings:
       type: object
-      required: [max_usd_micros]
+      required: [max_cost_usd_micros]
       properties:
-        max_usd_micros:
+        max_cost_usd_micros:
           type: ["integer", "null"]
           format: uint64
           description: Spend cap in whole micro-dollars. Null when unset.

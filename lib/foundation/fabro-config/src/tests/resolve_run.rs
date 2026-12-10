@@ -1640,7 +1640,7 @@ exclude_globs = ["**/lower/**"]
 }
 
 mod run_budget {
-    //! Layer + resolver tests for `[run.budget]`.
+    //! Layer + resolver tests for `[run.limits]`.
 
     use crate::SettingsLayer;
     use crate::layers::Combine;
@@ -1657,7 +1657,7 @@ mod run_budget {
             .expect("empty settings should resolve")
             .run;
 
-        assert!(settings.budget.max_usd_micros.is_none());
+        assert!(settings.limits.max_cost_usd_micros.is_none());
     }
 
     #[test]
@@ -1666,14 +1666,14 @@ mod run_budget {
             r"
 _version = 1
 
-[run.budget]
-max_usd = 5.0
+[run.limits]
+max_cost = 5.0
 ",
         )
         .expect("settings should resolve")
         .run;
 
-        assert_eq!(settings.budget.max_usd_micros, Some(5_000_000));
+        assert_eq!(settings.limits.max_cost_usd_micros, Some(5_000_000));
     }
 
     #[test]
@@ -1682,8 +1682,8 @@ max_usd = 5.0
             r"
 _version = 1
 
-[run.budget]
-max_usd = 0
+[run.limits]
+max_cost = 0
 ",
         )
         .expect_err("zero budget should not resolve");
@@ -1694,7 +1694,7 @@ max_usd = 0
         };
         assert!(errors.iter().any(|e| matches!(
             e,
-            crate::ResolveError::Invalid { path, .. } if path == "run.budget.max_usd"
+            crate::ResolveError::Invalid { path, .. } if path == "run.limits.max_cost"
         )));
     }
 
@@ -1704,8 +1704,8 @@ max_usd = 0
             r"
 _version = 1
 
-[run.budget]
-max_usd = -1.0
+[run.limits]
+max_cost = -1.0
 ",
         )
         .expect_err("negative budget should not resolve");
@@ -1716,7 +1716,7 @@ max_usd = -1.0
         };
         assert!(errors.iter().any(|e| matches!(
             e,
-            crate::ResolveError::Invalid { path, .. } if path == "run.budget.max_usd"
+            crate::ResolveError::Invalid { path, .. } if path == "run.limits.max_cost"
         )));
     }
 
@@ -1726,16 +1726,16 @@ max_usd = -1.0
             r"
 _version = 1
 
-[run.budget]
-max_usd = 5.0
+[run.limits]
+max_cost = 5.0
 ",
         );
         let user = parse_settings(
             r"
 _version = 1
 
-[run.budget]
-max_usd = 10.0
+[run.limits]
+max_cost = 10.0
 ",
         );
         let merged = workflow.combine(user);
@@ -1744,7 +1744,7 @@ max_usd = 10.0
             .expect("merged settings should resolve")
             .run;
 
-        assert_eq!(settings.budget.max_usd_micros, Some(5_000_000));
+        assert_eq!(settings.limits.max_cost_usd_micros, Some(5_000_000));
     }
 }
 

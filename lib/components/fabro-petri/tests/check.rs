@@ -214,7 +214,7 @@ async fn an_unknown_workflow_key_is_refused_and_named_in_workflow_toml() {
 
 #[tokio::test]
 async fn a_workflow_toml_cannot_set_the_run_budget() {
-    let settings = format!("{SETTINGS}[run.budget]\nmax_usd = 5.00\n");
+    let settings = format!("{SETTINGS}[run.limits]\nmax_cost = 5.00\n");
     let request = request(
         bundle(&[
             ("workflow.fabro", COMMAND_WORKFLOW),
@@ -224,7 +224,7 @@ async fn a_workflow_toml_cannot_set_the_run_budget() {
     );
 
     let Err(CheckError::Rejected(diagnostics)) = check::check(&request) else {
-        panic!("a workflow TOML setting [run.budget] should be refused");
+        panic!("a workflow TOML setting [run.limits] should be refused");
     };
 
     let error = diagnostics
@@ -232,7 +232,7 @@ async fn a_workflow_toml_cannot_set_the_run_budget() {
         .find(|d| d.code == "unsupported.workflow_toml.key")
         .unwrap_or_else(|| panic!("no unknown-key diagnostic in {diagnostics:?}"));
     assert!(error.is_error());
-    assert!(error.message.contains("run.budget"), "{error:?}");
+    assert!(error.message.contains("run.limits"), "{error:?}");
     assert_eq!(error.file, "workflow.toml");
 }
 

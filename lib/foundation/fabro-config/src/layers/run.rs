@@ -36,7 +36,7 @@ pub struct RunLayer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checkpoint:    Option<RunCheckpointLayer>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub budget:        Option<RunBudgetLayer>,
+    pub limits:        Option<RunLimitsLayer>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clone:         Option<RunCloneLayer>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -293,12 +293,12 @@ pub struct RunCheckpointLayer {
     pub commit_timeout: Option<Duration>,
 }
 
-/// `[run.budget]` — run budget policy.
+/// `[run.limits]` — run budget policy.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, fabro_macros::Combine)]
 #[serde(deny_unknown_fields)]
-pub struct RunBudgetLayer {
+pub struct RunLimitsLayer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_usd: Option<f64>,
+    pub max_cost: Option<f64>,
 }
 
 /// `[run.clone]` — source workspace clone policy.

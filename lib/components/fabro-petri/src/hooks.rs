@@ -298,7 +298,7 @@ impl HooksSpec {
             artifact_writer,
             source: None,
             publisher: None,
-            budget_usd_micros: settings.budget.max_usd_micros,
+            budget_usd_micros: settings.limits.max_cost_usd_micros,
             budget_seed_micros: 0,
         }
     }
