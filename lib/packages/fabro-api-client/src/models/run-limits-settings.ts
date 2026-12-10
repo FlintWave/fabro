@@ -14,9 +14,9 @@
 
 
 
-export interface RunBudgetSettings {
+export interface RunLimitsSettings {
     /**
      * Spend cap in whole micro-dollars. Null when unset.
      */
-    'max_usd_micros': number | null;
+    'max_cost_usd_micros': number | null;
 }

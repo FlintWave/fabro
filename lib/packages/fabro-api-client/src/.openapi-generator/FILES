@@ -380,7 +380,6 @@ models/run-artifact-entry.ts
 models/run-artifact-list-response.ts
 models/run-artifact.ts
 models/run-branch-settings.ts
-models/run-budget-settings.ts
 models/run-checkpoint-settings.ts
 models/run-checkpoint.ts
 models/run-client-provenance.ts
@@ -412,6 +411,7 @@ models/run-intent-args.ts
 models/run-intent.ts
 models/run-interviews-settings.ts
 models/run-lifecycle.ts
+models/run-limits-settings.ts
 models/run-links.ts
 models/run-manifest.ts
 models/run-mode.ts
