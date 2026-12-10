@@ -198,3 +198,8 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.regex-syntax]
 opt-level = 2
+
+# local/integration only: our patched lithos-llm (empty assistant content fix,
+# branch fix/empty-assistant-content in ~/Projects/lithos-llm). Not for upstream.
+[patch."https://github.com/lithoscomputer/lithos-llm"]
+lithos-llm = { path = "/var/home/erik/Projects/lithos-llm" }
