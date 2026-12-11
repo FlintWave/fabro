@@ -1,4 +1,3 @@
-use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 use strum::IntoStaticStr;
 
@@ -57,20 +56,32 @@ impl EvalReport {
     }
 }
 
+#[derive(Debug, Clone, Serialize)]
+struct EvalReportSerialized {
+    suite:          String,
+    started_at:     String,
+    finished_at:    String,
+    pass_rate:      f64,
+    pass_threshold: f64,
+    passed:         bool,
+    cases:          Vec<CaseReport>,
+}
+
 impl Serialize for EvalReport {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
-        let mut s = serializer.serialize_struct("EvalReport", 8)?;
-        s.serialize_field("suite", &self.suite)?;
-        s.serialize_field("started_at", &self.started_at)?;
-        s.serialize_field("finished_at", &self.finished_at)?;
-        s.serialize_field("pass_rate", &self.pass_rate())?;
-        s.serialize_field("pass_threshold", &self.pass_threshold)?;
-        s.serialize_field("passed", &self.passed())?;
-        s.serialize_field("cases", &self.cases)?;
-        s.end()
+        let eval = EvalReportSerialized {
+            suite:          self.suite.clone(),
+            started_at:     self.started_at.clone(),
+            finished_at:    self.finished_at.clone(),
+            pass_rate:      self.pass_rate(),
+            pass_threshold: self.pass_threshold,
+            passed:         self.passed(),
+            cases:          self.cases.clone(),
+        };
+        eval.serialize(serializer)
     }
 }
 
@@ -145,5 +156,12 @@ mod tests {
         assert_eq!(case["duration_ms"], Value::Null);
         assert_eq!(case["cost_usd_micros"], Value::Null);
         assert_eq!(case["error"], Value::Null);
+    }
+
+    #[test]
+    fn json_output_matches_current_implementation() {
+        let r = mk_report(2, 3, 0.5);
+        let json_str = serde_json::to_string(&r).unwrap();
+        insta::assert_snapshot!(format!("{json_str}"));
     }
 }

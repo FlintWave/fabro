@@ -1,0 +1,5 @@
+---
+source: lib/apps/fabro-cli/src/commands/eval/report.rs
+expression: "format!(\"{json_str}\")"
+---
+{"suite":"s","started_at":"a","finished_at":"b","pass_rate":0.6666666666666666,"pass_threshold":0.5,"passed":true,"cases":[{"name":"c0","result":"passed","run_id":null,"status":null,"duration_ms":null,"cost_usd_micros":null,"error":null},{"name":"c1","result":"passed","run_id":null,"status":null,"duration_ms":null,"cost_usd_micros":null,"error":null},{"name":"c2","result":"failed","run_id":null,"status":null,"duration_ms":null,"cost_usd_micros":null,"error":null}]}
