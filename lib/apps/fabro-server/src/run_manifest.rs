@@ -2410,15 +2410,18 @@ app_id = "fixture-app-id"
             r"
 _version = 1
 
-[run.budget]
-max_usd = 5.00
+[run.limits]
+max_cost = 5.00
 ",
         )));
 
         let manifest = minimal_manifest();
         let prepared = prepare_manifest(&server_settings, &manifest).unwrap();
 
-        assert_eq!(prepared.settings.run.budget.max_usd_micros, Some(5_000_000));
+        assert_eq!(
+            prepared.settings.run.limits.max_cost_usd_micros,
+            Some(5_000_000)
+        );
     }
 
     #[test]
